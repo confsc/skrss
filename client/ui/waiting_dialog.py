@@ -1,19 +1,21 @@
 """
-Окно ожидания контроля.
+Окно ожидания запуска контроля знаний в стиле «Инженерное КБ».
 """
+
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QMessageBox,
-    QFrame, QGraphicsDropShadowEffect
+    QFrame
 )
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor, QCursor
+from PyQt5.QtGui import QCursor
 
 from styles import (
     COLOR_PRIMARY, COLOR_PRIMARY_DARK,
-    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CARD_BG, COLOR_BORDER,
-    COLOR_TEXT_PRIMARY, COLOR_TEXT_SECONDARY, COLOR_TEXT_MUTED,
+    COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT, COLOR_BORDER,
+    COLOR_TEXT_PRIMARY, COLOR_TEXT_MUTED,
     COLOR_SUCCESS, COLOR_SUCCESS_BG, COLOR_WARNING, COLOR_WARNING_BG,
-    BTN_SECONDARY_STYLE, make_badge_html
+    FONT_DISPLAY, FONT_MONO,
+    BTN_SECONDARY_STYLE, svg_pixmap
 )
 
 HEARTBEAT_INTERVAL = 30
@@ -21,6 +23,7 @@ SERVER_CHECK_INTERVAL = 5
 
 
 class WaitingDialog(QDialog):
+    """Ожидание назначения экзаменационного билета от сервера преподавателя."""
 
     def __init__(self, api_client, fio, group_name, parent=None):
         super().__init__(parent)
@@ -31,101 +34,214 @@ class WaitingDialog(QDialog):
         self.fail_count = 0
 
         self.setWindowTitle("Ожидание запуска контроля знаний")
-        self.setFixedSize(650, 640)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.setMinimumSize(660, 650)
+        self.resize(670, 670)
+        self.setStyleSheet(f"QDialog {{ background-color: {COLOR_BG_MAIN}; }}")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 28, 32, 28)
-        layout.setSpacing(16)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Главная карточка
+        # Верхняя формулярная полоса
+        top_strip = QFrame()
+        top_strip.setFixedHeight(38)
+        top_strip.setStyleSheet(
+            f"background-color: {COLOR_CHROME}; "
+            f"border: none; border-bottom: 1.5px solid {COLOR_PRIMARY_DARK};"
+        )
+        strip_lay = QHBoxLayout(top_strip)
+        strip_lay.setContentsMargins(16, 0, 16, 0)
+        strip_lay.setSpacing(10)
+
+        bar = QFrame()
+        bar.setFixedSize(7, 16)
+        bar.setStyleSheet(f"background-color: {COLOR_PRIMARY}; border: none;")
+        strip_lay.addWidget(bar)
+
+        strip_lbl = QLabel("ОЖИДАНИЕ ЗАПУСКА КОНТРОЛЯ ЗНАНИЙ")
+        strip_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none;"
+        )
+        strip_lay.addWidget(strip_lbl)
+        strip_lay.addStretch()
+
+        lan_tag = QLabel("LAN ПОДКЛЮЧЕН")
+        lan_tag.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        strip_lay.addWidget(lan_tag)
+        root.addWidget(top_strip)
+
+        # Тело диалога
+        body = QVBoxLayout()
+        body.setContentsMargins(26, 22, 26, 22)
+        body.setSpacing(16)
+
         card = QFrame()
         card.setStyleSheet(f"""
-            QFrame {{
+            QFrame#WaitCard {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 12px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
-        shadow = QGraphicsDropShadowEffect(card)
-        shadow.setBlurRadius(16)
-        shadow.setColor(QColor(0, 0, 0, 15))
-        shadow.setOffset(0, 4)
-        card.setGraphicsEffect(shadow)
+        card.setObjectName("WaitCard")
 
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(24, 22, 24, 22)
-        card_layout.setSpacing(14)
+        card_layout.setSpacing(12)
 
-        title = QLabel("⏳ Ожидание начала контроля")
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 22px; font-weight: 700; border: none;")
-        card_layout.addWidget(title)
+        # Заголовок с SVG-иконкой часов
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        clock_lbl = QLabel()
+        clock_lbl.setFixedSize(28, 28)
+        clock_lbl.setPixmap(svg_pixmap("clock", color=COLOR_PRIMARY, size=26))
+        clock_lbl.setStyleSheet("border: none; background: transparent;")
+        title_row.addWidget(clock_lbl)
 
-        subtitle = QLabel("Преподаватель формирует задания и запустит тест со своего терминала")
-        subtitle.setAlignment(Qt.AlignCenter)
+        title = QLabel("Ожидание начала контроля")
+        title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 22px; font-weight: 700; border: none;"
+        )
+        title_row.addWidget(title)
+        title_row.addStretch()
+        card_layout.addLayout(title_row)
+
+        subtitle = QLabel("Преподаватель формирует задания и запустит тест со своего терминала.")
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY}; font-size: 13px; border: none;")
+        subtitle.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
         card_layout.addWidget(subtitle)
 
-        # Плашка с данными студента
-        info_pill = QLabel(f"<b>Обучающийся:</b> {fio} &nbsp;&nbsp;•&nbsp;&nbsp; <b>Группа:</b> {group_name}")
-        info_pill.setAlignment(Qt.AlignCenter)
+        # Плашка обучающегося
+        info_pill = QLabel(f"ОБУЧАЮЩИЙСЯ:  {fio}   ·   ГРУППА:  {group_name}")
+        info_pill.setWordWrap(True)
         info_pill.setStyleSheet(f"""
-            background-color: {COLOR_PRIMARY_PALE};
+            background-color: {COLOR_CARD_BG_ALT};
             color: {COLOR_PRIMARY_DARK};
-            font-size: 13px;
-            padding: 8px 14px;
-            border-radius: 8px;
-            border: 1px solid #B7E4C7;
+            font-family: {FONT_MONO};
+            font-size: 12px;
+            font-weight: 700;
+            padding: 10px 14px;
+            border-radius: 2px;
+            border: 1px solid {COLOR_PRIMARY_DARK};
         """)
         card_layout.addWidget(info_pill)
 
-        # Статус соединения
-        self.status_label = QLabel("● Сервер подключен и готов к передаче заданий")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setStyleSheet(f"color: {COLOR_SUCCESS}; font-size: 13px; font-weight: 600; border: none;")
-        card_layout.addWidget(self.status_label)
+        # Индикатор связи с сервером
+        self.status_box = QFrame()
+        self.status_box.setStyleSheet(
+            f"QFrame {{ background-color: {COLOR_SUCCESS_BG}; "
+            f"border: 1px solid {COLOR_SUCCESS}; border-radius: 2px; }}"
+        )
+        st_lay = QHBoxLayout(self.status_box)
+        st_lay.setContentsMargins(12, 8, 12, 8)
+        st_lay.setSpacing(8)
 
-        # Памятка по вводу ответов
+        self._status_dot = QLabel()
+        self._status_dot.setFixedSize(16, 16)
+        self._status_dot.setPixmap(svg_pixmap("check", color=COLOR_SUCCESS, size=15))
+        self._status_dot.setStyleSheet("border: none; background: transparent;")
+        st_lay.addWidget(self._status_dot)
+
+        self.status_label = QLabel("СЕРВЕР ПОДКЛЮЧЕН И ГОТОВ К ПЕРЕДАЧЕ ЗАДАНИЙ")
+        self.status_label.setStyleSheet(
+            f"font-family: {FONT_MONO}; color: {COLOR_SUCCESS}; "
+            "font-size: 11px; font-weight: 700; border: none; background: transparent;"
+        )
+        st_lay.addWidget(self.status_label)
+        st_lay.addStretch()
+        card_layout.addWidget(self.status_box)
+
+        # Памятка по записи ответов
         hints_box = QFrame()
         hints_box.setStyleSheet(f"""
-            QFrame {{
-                background-color: #F8FAFC;
-                border: 1px solid {COLOR_BORDER};
-                border-radius: 8px;
+            QFrame#HintsBox {{
+                background-color: {COLOR_BG_MAIN};
+                border: 1px solid {COLOR_PRIMARY_DARK};
+                border-radius: 2px;
             }}
         """)
-        hints_layout = QVBoxLayout(hints_box)
-        hints_layout.setContentsMargins(14, 12, 14, 12)
-        hints_layout.setSpacing(6)
+        hints_box.setObjectName("HintsBox")
+        hints_outer = QVBoxLayout(hints_box)
+        hints_outer.setContentsMargins(0, 0, 0, 10)
+        hints_outer.setSpacing(8)
 
-        hints_title = QLabel("📋 Памятка по записи ответов на вопросы:")
-        hints_title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 13px; font-weight: 700; border: none;")
-        hints_layout.addWidget(hints_title)
-
-        hints_text = QLabel(
-            "• <b>Диапазон чисел</b> — через дефис без пробелов: <b>390-645</b><br>"
-            "• <b>Дробные числа</b> — через точку: <b>2.5</b> (не через запятую)<br>"
-            "• <b>Мощность / Частота / Скорость</b> — число в поле ввода, единица из списка<br>"
-            "• <b>Несколько вариантов</b> — через запятую: <b>QPSK, 8PSK</b><br>"
-            "• <b>Без размерности</b> — поле единицы измерения оставить пустым"
+        hints_hdr = QFrame()
+        hints_hdr.setFixedHeight(32)
+        hints_hdr.setStyleSheet(
+            f"background-color: {COLOR_CHROME}; "
+            f"border: none; border-bottom: 1px solid {COLOR_PRIMARY_DARK};"
         )
-        hints_text.setTextFormat(Qt.RichText)
-        hints_text.setWordWrap(True)
-        hints_text.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY}; font-size: 12px; line-height: 1.5; border: none;")
-        hints_layout.addWidget(hints_text)
+        hdr_lay = QHBoxLayout(hints_hdr)
+        hdr_lay.setContentsMargins(12, 0, 12, 0)
+        hdr_lay.setSpacing(8)
 
+        info_ico = QLabel()
+        info_ico.setPixmap(svg_pixmap("info", color=COLOR_PRIMARY, size=16))
+        info_ico.setStyleSheet("border: none; background: transparent;")
+        hdr_lay.addWidget(info_ico)
+
+        hints_title = QLabel("ПАМЯТКА ПО ЗАПИСИ ОТВЕТОВ НА ВОПРОСЫ")
+        hints_title.setStyleSheet(
+            f"font-family: {FONT_MONO}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 11px; font-weight: 700; border: none;"
+        )
+        hdr_lay.addWidget(hints_title)
+        hdr_lay.addStretch()
+        hints_outer.addWidget(hints_hdr)
+
+        rules = [
+            ("Диапазон чисел — через дефис без пробелов", "390-645"),
+            ("Дробные числа — через точку (не запятую)", "2.5"),
+            ("Мощность / Частота / Скорость — число и единица", "22  |  Вт"),
+            ("Несколько вариантов — через запятую", "QPSK, 8PSK"),
+            ("Без размерности — единицу оставить пустой", "2551  |  —"),
+        ]
+        rules_wrap = QVBoxLayout()
+        rules_wrap.setContentsMargins(12, 2, 12, 0)
+        rules_wrap.setSpacing(6)
+        for desc_text, ex_text in rules:
+            row_f = QFrame()
+            row_f.setStyleSheet(
+                f"QFrame {{ background-color: {COLOR_CARD_BG}; "
+                f"border: 1px solid {COLOR_BORDER}; border-radius: 2px; }}"
+            )
+            rf_lay = QHBoxLayout(row_f)
+            rf_lay.setContentsMargins(12, 7, 10, 7)
+            rf_lay.setSpacing(10)
+
+            d_lbl = QLabel(desc_text)
+            d_lbl.setStyleSheet(f"color: {COLOR_TEXT_PRIMARY}; font-size: 12px; border: none;")
+            rf_lay.addWidget(d_lbl, 1)
+
+            ex_lbl = QLabel(ex_text)
+            ex_lbl.setAlignment(Qt.AlignCenter)
+            ex_lbl.setMinimumWidth(104)
+            ex_lbl.setStyleSheet(
+                f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+                f"color: {COLOR_PRIMARY}; background-color: {COLOR_CARD_BG_ALT}; "
+                f"border: 1px solid {COLOR_BORDER}; border-radius: 2px; padding: 3px 8px;"
+            )
+            rf_lay.addWidget(ex_lbl)
+            rules_wrap.addWidget(row_f)
+
+        hints_outer.addLayout(rules_wrap)
         card_layout.addWidget(hints_box)
-        layout.addWidget(card)
+        body.addWidget(card)
 
-        # Кнопка отмены
         cancel_btn = QPushButton("Отменить и вернуться")
         cancel_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        cancel_btn.setMinimumHeight(42)
+        cancel_btn.setMinimumHeight(44)
+        cancel_btn.setMinimumWidth(230)
         cancel_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         cancel_btn.clicked.connect(self.reject)
-        layout.addWidget(cancel_btn, alignment=Qt.AlignCenter)
+        body.addWidget(cancel_btn, alignment=Qt.AlignCenter)
+
+        root.addLayout(body)
 
         # Сетевая логика (полностью сохранена)
         self.api_client.register(self.fio, self.group_name)
@@ -157,12 +273,28 @@ class WaitingDialog(QDialog):
     def check_server(self):
         if self.api_client.ping():
             self.fail_count = 0
-            self.status_label.setText("● Сервер подключен и готов к передаче заданий")
-            self.status_label.setStyleSheet(f"color: {COLOR_SUCCESS}; font-size: 13px; font-weight: 600; border: none;")
+            self.status_box.setStyleSheet(
+                f"QFrame {{ background-color: {COLOR_SUCCESS_BG}; "
+                f"border: 1px solid {COLOR_SUCCESS}; border-radius: 2px; }}"
+            )
+            self._status_dot.setPixmap(svg_pixmap("check", color=COLOR_SUCCESS, size=15))
+            self.status_label.setText("СЕРВЕР ПОДКЛЮЧЕН И ГОТОВ К ПЕРЕДАЧЕ ЗАДАНИЙ")
+            self.status_label.setStyleSheet(
+                f"font-family: {FONT_MONO}; color: {COLOR_SUCCESS}; "
+                "font-size: 11px; font-weight: 700; border: none; background: transparent;"
+            )
         else:
             self.fail_count += 1
-            self.status_label.setText("⚠ Связь с сервером потеряна. Попытка восстановить...")
-            self.status_label.setStyleSheet(f"color: {COLOR_WARNING}; font-size: 13px; font-weight: 700; border: none;")
+            self.status_box.setStyleSheet(
+                f"QFrame {{ background-color: {COLOR_WARNING_BG}; "
+                f"border: 1px solid {COLOR_WARNING}; border-radius: 2px; }}"
+            )
+            self._status_dot.setPixmap(svg_pixmap("info", color=COLOR_WARNING, size=15))
+            self.status_label.setText("СВЯЗЬ С СЕРВЕРОМ ПОТЕРЯНА. ПОПЫТКА ВОССТАНОВИТЬ...")
+            self.status_label.setStyleSheet(
+                f"font-family: {FONT_MONO}; color: {COLOR_WARNING}; "
+                "font-size: 11px; font-weight: 700; border: none; background: transparent;"
+            )
             if self.fail_count >= 3:
                 QMessageBox.warning(
                     self,

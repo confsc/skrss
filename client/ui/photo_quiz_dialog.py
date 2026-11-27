@@ -1,23 +1,26 @@
 """
-Диалог фото-контроля (определение станции по внешнему виду).
+Диалог фото-контроля (определение станции по внешнему виду) в стиле «Инженерное КБ».
 """
+
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QWidget, QSizePolicy, QMessageBox, QFrame,
-    QRadioButton, QButtonGroup, QGraphicsDropShadowEffect
+    QRadioButton, QButtonGroup
 )
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QPixmap, QColor, QCursor
+from PyQt5.QtGui import QCursor
 
-from logic.data_loader import resource_path, get_cached_pixmap
+from logic.data_loader import get_cached_pixmap
 from ui.result_dialog import ResultDialog
 
 from styles import (
-    COLOR_PRIMARY, COLOR_PRIMARY_DARK, COLOR_PRIMARY_HOVER,
-    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CARD_BG, COLOR_BORDER,
-    COLOR_TEXT_PRIMARY, COLOR_TEXT_MUTED,
-    COLOR_SUCCESS, COLOR_WARNING, COLOR_DANGER,
-    BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE, make_badge_html
+    COLOR_PRIMARY, COLOR_PRIMARY_DARK,
+    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT,
+    COLOR_BORDER, COLOR_TEXT_PRIMARY, COLOR_TEXT_MUTED, COLOR_TEXT_LIGHT,
+    COLOR_SUCCESS, COLOR_SUCCESS_BG, COLOR_WARNING, COLOR_DANGER, COLOR_WHITE,
+    FONT_DISPLAY, FONT_MONO,
+    BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE,
+    svg_pixmap, set_result_mark
 )
 
 HEARTBEAT_INTERVAL = 30
@@ -39,13 +42,19 @@ def _percent_to_grade(percent):
 
 
 class PhotoQuizDialog(QDialog):
+    """Тестирование распознавания радиорелейных и спутниковых станций по фото."""
 
-    def __init__(self, station_name="Фото-контроль",
-                 photo_specs=None,
-                 time_limit=None, student_id=None,
-                 api_client=None, fio=None, group_name=None,
-                 parent=None):
-
+    def __init__(
+        self,
+        station_name="Фото-контроль",
+        photo_specs=None,
+        time_limit=None,
+        student_id=None,
+        api_client=None,
+        fio=None,
+        group_name=None,
+        parent=None,
+    ):
         super().__init__(parent)
 
         self.api_client = api_client
@@ -66,53 +75,118 @@ class PhotoQuizDialog(QDialog):
         self.photo_result_labels = {}
 
         self.setWindowTitle("Визуальный контроль: Распознавание станций")
-        self.resize(1050, 850)
-        self.setMinimumSize(850, 600)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.resize(1060, 840)
+        self.setMinimumSize(880, 620)
+        self.setStyleSheet(f"QDialog {{ background-color: {COLOR_BG_MAIN}; }}")
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(28, 22, 28, 22)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Верхняя полоса формуляра
+        top_strip = QFrame()
+        top_strip.setFixedHeight(38)
+        top_strip.setStyleSheet(
+            f"background-color: {COLOR_CHROME}; "
+            f"border: none; border-bottom: 1.5px solid {COLOR_PRIMARY_DARK};"
+        )
+        strip_lay = QHBoxLayout(top_strip)
+        strip_lay.setContentsMargins(18, 0, 18, 0)
+        strip_lay.setSpacing(10)
+
+        bar = QFrame()
+        bar.setFixedSize(7, 16)
+        bar.setStyleSheet(f"background-color: {COLOR_PRIMARY}; border: none;")
+        strip_lay.addWidget(bar)
+
+        strip_lbl = QLabel("ВИЗУАЛЬНЫЙ КОНТРОЛЬ  ·  РАСПОЗНАВАНИЕ СТАНЦИЙ")
+        strip_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none;"
+        )
+        strip_lay.addWidget(strip_lbl)
+        strip_lay.addStretch()
+
+        cnt_lbl = QLabel(f"ВОПРОСОВ: {len(self.photo_specs)}")
+        cnt_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        strip_lay.addWidget(cnt_lbl)
+        root.addWidget(top_strip)
+
+        # Основной блок
+        main_layout = QVBoxLayout()
+        main_layout.setContentsMargins(24, 18, 24, 20)
         main_layout.setSpacing(14)
 
-        # Верхняя плашка
+        # Шапка
         header_card = QFrame()
         header_card.setStyleSheet(f"""
-            QFrame {{
+            QFrame#PhotoHeader {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 12px;
-                padding: 12px 18px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
+        header_card.setObjectName("PhotoHeader")
         h_layout = QHBoxLayout(header_card)
-        h_layout.setContentsMargins(0, 0, 0, 0)
+        h_layout.setContentsMargins(20, 14, 20, 14)
+        h_layout.setSpacing(16)
 
         title_col = QVBoxLayout()
-        title_col.setSpacing(2)
+        title_col.setSpacing(6)
 
-        badge_lbl = QLabel(make_badge_html("Визуальное распознавание", COLOR_PRIMARY_PALE, COLOR_PRIMARY_DARK))
-        badge_lbl.setStyleSheet("border: none;")
-        title_col.addWidget(badge_lbl)
+        pill = QFrame()
+        pill.setStyleSheet(
+            f"QFrame {{ background-color: {COLOR_SUCCESS_BG}; "
+            f"border: 1px solid {COLOR_SUCCESS}; border-radius: 2px; }}"
+        )
+        pill_lay = QHBoxLayout(pill)
+        pill_lay.setContentsMargins(10, 3, 10, 3)
+        pill_lay.setSpacing(6)
+        cam_ico = QLabel()
+        cam_ico.setPixmap(svg_pixmap("camera", color=COLOR_SUCCESS, size=14))
+        cam_ico.setStyleSheet("border: none; background: transparent;")
+        pill_lay.addWidget(cam_ico)
+        pill_txt = QLabel("ФОТО-РАСПОЗНАВАНИЕ")
+        pill_txt.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none; background: transparent;"
+        )
+        pill_lay.addWidget(pill_txt)
+        title_col.addWidget(pill, 0, Qt.AlignLeft)
 
         title = QLabel(f"Определите комплекс по внешнему виду ({len(self.photo_specs)} вопросов)")
-        title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 19px; font-weight: 700; border: none;")
+        title.setWordWrap(True)
+        title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 20px; font-weight: 700; border: none;"
+        )
         title_col.addWidget(title)
-
-        h_layout.addLayout(title_col)
-        h_layout.addStretch()
+        h_layout.addLayout(title_col, 1)
 
         if self.time_limit > 0:
-            self.timer_label = QLabel(f"⏱ {self._fmt_time(self.time_limit)}")
-            self.timer_label.setStyleSheet(f"""
-                color: #FFFFFF;
-                background-color: {COLOR_PRIMARY};
-                font-size: 18px;
-                font-weight: 700;
-                padding: 8px 18px;
-                border-radius: 8px;
-                border: none;
-            """)
-            h_layout.addWidget(self.timer_label)
+            self.timer_box = QFrame()
+            self._apply_timer_style(COLOR_PRIMARY_DARK, COLOR_PRIMARY)
+            t_lay = QHBoxLayout(self.timer_box)
+            t_lay.setContentsMargins(14, 10, 16, 10)
+            t_lay.setSpacing(10)
+
+            self._timer_ico = QLabel()
+            self._timer_ico.setPixmap(svg_pixmap("clock", color=COLOR_PRIMARY, size=20))
+            self._timer_ico.setStyleSheet("border: none; background: transparent;")
+            t_lay.addWidget(self._timer_ico)
+
+            self.timer_label = QLabel(self._fmt_time(self.time_limit))
+            self.timer_label.setMinimumWidth(68)
+            self.timer_label.setAlignment(Qt.AlignCenter)
+            self.timer_label.setStyleSheet(
+                f"font-family: {FONT_MONO}; color: {COLOR_TEXT_LIGHT}; "
+                "font-size: 20px; font-weight: 700; border: none; background: transparent;"
+            )
+            t_lay.addWidget(self.timer_label)
+            h_layout.addWidget(self.timer_box, 0, Qt.AlignVCenter)
 
         main_layout.addWidget(header_card)
 
@@ -120,13 +194,16 @@ class PhotoQuizDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        scroll.setStyleSheet(f"QScrollArea {{ border: 1.5px solid {COLOR_BORDER}; border-radius: 12px; background-color: {COLOR_CARD_BG}; }}")
+        scroll.setStyleSheet(
+            f"QScrollArea {{ border: 1.5px solid {COLOR_PRIMARY_DARK}; "
+            f"border-radius: 3px; background-color: {COLOR_BG_MAIN}; }}"
+        )
 
         inner = QWidget()
-        inner.setStyleSheet(f"background-color: {COLOR_CARD_BG};")
+        inner.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
         inner_layout = QVBoxLayout(inner)
-        inner_layout.setContentsMargins(18, 16, 18, 16)
-        inner_layout.setSpacing(16)
+        inner_layout.setContentsMargins(14, 14, 14, 14)
+        inner_layout.setSpacing(14)
 
         for idx, photo in enumerate(self.photo_specs):
             self._add_photo_question(inner_layout, idx, photo)
@@ -142,24 +219,25 @@ class PhotoQuizDialog(QDialog):
         cancel_btn = QPushButton("Прервать и выйти")
         cancel_btn.setCursor(QCursor(Qt.PointingHandCursor))
         cancel_btn.setMinimumHeight(44)
-        cancel_btn.setMinimumWidth(150)
+        cancel_btn.setMinimumWidth(180)
         cancel_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         cancel_btn.clicked.connect(self.reject)
         btns.addWidget(cancel_btn)
 
         btns.addStretch()
 
-        self.check_btn = QPushButton("Завершить и проверить →")
+        self.check_btn = QPushButton("Завершить и проверить  →")
         self.check_btn.setCursor(QCursor(Qt.PointingHandCursor))
         self.check_btn.setMinimumHeight(44)
-        self.check_btn.setMinimumWidth(220)
+        self.check_btn.setMinimumWidth(250)
         self.check_btn.setStyleSheet(BTN_PRIMARY_STYLE)
         self.check_btn.clicked.connect(self.check)
         btns.addWidget(self.check_btn)
 
         main_layout.addLayout(btns)
+        root.addLayout(main_layout)
 
-        # Таймеры
+        # Таймеры (логика сохранена)
         if self.time_limit > 0:
             self.timer = QTimer()
             self.timer.timeout.connect(self.tick)
@@ -179,57 +257,87 @@ class PhotoQuizDialog(QDialog):
             self.server_check_timer.timeout.connect(self.check_server)
             self.server_check_timer.start(SERVER_CHECK_INTERVAL * 1000)
 
+    def _apply_timer_style(self, bg_color, accent_color):
+        if hasattr(self, "timer_box"):
+            self.timer_box.setStyleSheet(
+                f"QFrame {{ background-color: {bg_color}; "
+                f"border: 1.5px solid {COLOR_PRIMARY_DARK}; border-radius: 3px; }}"
+            )
+        if hasattr(self, "_timer_ico"):
+            self._timer_ico.setPixmap(svg_pixmap("clock", color=accent_color, size=20))
+
     def _add_photo_question(self, parent_layout, idx, photo):
         card = QFrame()
         card.setStyleSheet(f"""
-            QFrame {{
-                background-color: #F8FAFC;
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
+            QFrame#PhotoCard {{
+                background-color: {COLOR_CARD_BG};
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
+        card.setObjectName("PhotoCard")
         c_layout = QVBoxLayout(card)
-        c_layout.setContentsMargins(18, 14, 18, 14)
-        c_layout.setSpacing(10)
+        c_layout.setContentsMargins(18, 14, 18, 16)
+        c_layout.setSpacing(12)
 
         header_row = QHBoxLayout()
-        q_title = QLabel(f"Вопрос №{idx + 1}: {photo.get('question', 'Какая станция изображена на фотографии?')}")
-        q_title.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {COLOR_PRIMARY_DARK}; border: none;")
-        header_row.addWidget(q_title)
-        header_row.addStretch()
+        header_row.setSpacing(10)
+
+        q_title = QLabel(
+            f"Вопрос №{idx + 1}: {photo.get('question', 'Какая станция изображена на фотографии?')}"
+        )
+        q_title.setWordWrap(True)
+        q_title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 16px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none; background: transparent;"
+        )
+        header_row.addWidget(q_title, 1)
+
+        idx_pill = QLabel(f"#{idx + 1}/{len(self.photo_specs)}")
+        idx_pill.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_TEXT_MUTED}; background-color: {COLOR_CARD_BG_ALT}; "
+            f"border: 1px solid {COLOR_BORDER}; border-radius: 2px; padding: 3px 8px;"
+        )
+        header_row.addWidget(idx_pill)
 
         res_lbl = QLabel("")
-        res_lbl.setStyleSheet("font-size: 18px; font-weight: 700; border: none;")
+        res_lbl.setFixedSize(32, 26)
+        res_lbl.setStyleSheet("border: none;")
+        res_lbl.hide()
         self.photo_result_labels[idx] = res_lbl
         header_row.addWidget(res_lbl)
         c_layout.addLayout(header_row)
 
         content_row = QHBoxLayout()
-        content_row.setSpacing(20)
+        content_row.setSpacing(18)
 
-        # Фото в рамке
+        # Фото на контрастном белом фоне
         img_frame = QFrame()
-        img_frame.setStyleSheet(f"background-color: #FFFFFF; border: 1px solid {COLOR_BORDER}; border-radius: 8px;")
+        img_frame.setStyleSheet(
+            f"QFrame {{ background-color: {COLOR_WHITE}; "
+            f"border: 1px solid {COLOR_PRIMARY_DARK}; border-radius: 2px; }}"
+        )
         f_layout = QVBoxLayout(img_frame)
-        f_layout.setContentsMargins(6, 6, 6, 6)
+        f_layout.setContentsMargins(8, 8, 8, 8)
 
         image_label = QLabel()
         image_label.setAlignment(Qt.AlignCenter)
-        image_label.setMinimumHeight(200)
-        image_label.setMinimumWidth(320)
+        image_label.setMinimumHeight(210)
+        image_label.setMinimumWidth(360)
         image_label.setStyleSheet("border: none; background: transparent;")
 
         pix = get_cached_pixmap(photo.get("image", ""))
         if pix and not pix.isNull():
-            image_label.setPixmap(pix.scaled(380, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            image_label.setPixmap(pix.scaled(420, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         else:
-            image_label.setText("📷 Фотография отсутствует")
+            image_label.setText("(фотография отсутствует)")
             image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; border: none;")
 
         f_layout.addWidget(image_label)
         content_row.addWidget(img_frame, 1)
 
-        # Варианты ответа (Radio buttons)
+        # Варианты ответа
         options_col = QVBoxLayout()
         options_col.setSpacing(8)
         btn_group = QButtonGroup(self)
@@ -237,19 +345,20 @@ class PhotoQuizDialog(QDialog):
         for opt_idx, option in enumerate(photo.get("options", [])):
             radio = QRadioButton(option)
             radio.setCursor(QCursor(Qt.PointingHandCursor))
+            radio.setMinimumHeight(42)
             radio.setStyleSheet(f"""
                 QRadioButton {{
-                    font-size: 14px;
-                    font-weight: 500;
+                    font-size: 13px;
+                    font-weight: 600;
                     color: {COLOR_TEXT_PRIMARY};
-                    padding: 8px 12px;
-                    background-color: #FFFFFF;
+                    padding: 8px 14px;
+                    background-color: {COLOR_BG_MAIN};
                     border: 1px solid {COLOR_BORDER};
-                    border-radius: 8px;
+                    border-radius: 2px;
                 }}
                 QRadioButton:hover {{
-                    border-color: {COLOR_PRIMARY_HOVER};
-                    background-color: {COLOR_PRIMARY_PALE};
+                    border-color: {COLOR_PRIMARY_DARK};
+                    background-color: {COLOR_CARD_BG_ALT};
                 }}
                 QRadioButton:checked {{
                     border: 2px solid {COLOR_PRIMARY};
@@ -269,10 +378,7 @@ class PhotoQuizDialog(QDialog):
         parent_layout.addWidget(card)
 
     def keyPressEvent(self, event):
-        if (
-            event.modifiers() == MASTER_MODIFIERS
-            and event.key() == MASTER_KEY
-        ):
+        if event.modifiers() == MASTER_MODIFIERS and event.key() == MASTER_KEY:
             self.autofill_correct_answers()
             event.accept()
             return
@@ -303,9 +409,7 @@ class PhotoQuizDialog(QDialog):
             )
 
     def check_server(self):
-        if self.finished:
-            return
-        if not self.api_client:
+        if self.finished or not self.api_client:
             return
 
         if self.api_client.ping():
@@ -323,9 +427,7 @@ class PhotoQuizDialog(QDialog):
                 self.reject()
 
     def check_if_stopped(self):
-        if self.finished:
-            return
-        if not self.api_client:
+        if self.finished or not self.api_client:
             return
 
         try:
@@ -344,9 +446,7 @@ class PhotoQuizDialog(QDialog):
             self.reject()
 
     def stop_all_timers(self):
-        for name in [
-            "timer", "heartbeat_timer", "stop_check_timer", "server_check_timer"
-        ]:
+        for name in ["timer", "heartbeat_timer", "stop_check_timer", "server_check_timer"]:
             t = getattr(self, name, None)
             if t is not None:
                 try:
@@ -361,26 +461,12 @@ class PhotoQuizDialog(QDialog):
 
     def tick(self):
         self.remaining -= 1
-        self.timer_label.setText(f"⏱ {self._fmt_time(max(0, self.remaining))}")
+        self.timer_label.setText(self._fmt_time(max(0, self.remaining)))
 
-        if self.remaining <= 60 and self.remaining > 10:
-            self.timer_label.setStyleSheet(f"""
-                color: #FFFFFF;
-                background-color: {COLOR_WARNING};
-                font-size: 18px;
-                font-weight: 700;
-                padding: 8px 18px;
-                border-radius: 8px;
-            """)
+        if 10 < self.remaining <= 60:
+            self._apply_timer_style(COLOR_WARNING, COLOR_TEXT_LIGHT)
         elif self.remaining <= 10:
-            self.timer_label.setStyleSheet(f"""
-                color: #FFFFFF;
-                background-color: {COLOR_DANGER};
-                font-size: 18px;
-                font-weight: 700;
-                padding: 8px 18px;
-                border-radius: 8px;
-            """)
+            self._apply_timer_style(COLOR_DANGER, COLOR_TEXT_LIGHT)
 
         if self.remaining <= 0:
             self.timer.stop()
@@ -412,8 +498,8 @@ class PhotoQuizDialog(QDialog):
             if user_ans and correct_ans and user_ans.lower() == correct_ans.lower():
                 correct_count += 1
                 if idx in self.photo_result_labels:
-                    self.photo_result_labels[idx].setText("✔")
-                    self.photo_result_labels[idx].setStyleSheet(f"color: {COLOR_SUCCESS};")
+                    self.photo_result_labels[idx].show()
+                    set_result_mark(self.photo_result_labels[idx], "ok")
             else:
                 label_hint = photo.get("station_name") or photo.get("question") or "Определение станции"
                 errors.append({
@@ -422,8 +508,8 @@ class PhotoQuizDialog(QDialog):
                     "correct": correct_ans,
                 })
                 if idx in self.photo_result_labels:
-                    self.photo_result_labels[idx].setText("✘")
-                    self.photo_result_labels[idx].setStyleSheet(f"color: {COLOR_DANGER};")
+                    self.photo_result_labels[idx].show()
+                    set_result_mark(self.photo_result_labels[idx], "err")
 
         percent = (correct_count / total * 100) if total > 0 else 0
         grade = _percent_to_grade(percent)

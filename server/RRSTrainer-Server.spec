@@ -27,7 +27,9 @@ datas = [
 
 hiddenimports = [
     'config',
+    'kb_theme',
     'styles',
+    'PyQt5.QtSvg',
     'server_api',
     'database',
     'broadcast',

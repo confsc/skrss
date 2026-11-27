@@ -1,82 +1,152 @@
+"""
+Стартовый экран клиентского приложения в стиле «Инженерное КБ».
+"""
+
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QSizePolicy, QMessageBox, QFrame, QGraphicsDropShadowEffect
+    QLabel, QPushButton, QSizePolicy, QMessageBox, QFrame
 )
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QPixmap, QColor, QCursor
+from PyQt5.QtCore import Qt, pyqtSignal, QRectF
+from PyQt5.QtGui import QCursor, QPainter, QPainterPath
 
-from logic.data_loader import resource_path, get_cached_pixmap
-
+from logic.data_loader import load_stations, get_cached_pixmap
 from styles import (
-    COLOR_PRIMARY, COLOR_PRIMARY_DARK, COLOR_PRIMARY_HOVER,
-    COLOR_BG_MAIN, COLOR_CARD_BG, COLOR_BORDER,
-    COLOR_TEXT_SECONDARY, COLOR_TEXT_MUTED,
-    COLOR_TEXT_LIGHT
+    COLOR_PRIMARY, COLOR_PRIMARY_DARK, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_PALE,
+    COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT, COLOR_BORDER,
+    COLOR_TEXT_PRIMARY, COLOR_TEXT_MUTED, COLOR_TEXT_LIGHT,
+    COLOR_SUCCESS, COLOR_SUCCESS_BG,
+    FONT_DISPLAY, FONT_MONO,
+    BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE,
+    svg_pixmap, make_svg_badge
 )
+
+
+class _HeroArtwork(QWidget):
+    """Отображает ключевую иллюстрацию комплекса с аккуратным кадрированием (cover)."""
+
+    def __init__(self, pixmap, parent=None):
+        super().__init__(parent)
+        self._pixmap = pixmap
+        self.setMinimumSize(360, 260)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def setPixmap(self, pixmap):
+        self._pixmap = pixmap
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+
+        rect = self.rect()
+        painter.fillRect(rect, Qt.white)
+
+        if self._pixmap and not self._pixmap.isNull():
+            scaled = self._pixmap.scaled(
+                rect.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+            )
+            sx = max(0, (scaled.width() - rect.width()) // 2)
+            sy = max(0, (scaled.height() - rect.height()) // 2)
+            path = QPainterPath()
+            path.addRect(QRectF(rect))
+            painter.setClipPath(path)
+            painter.drawPixmap(0, 0, scaled, sx, sy, rect.width(), rect.height())
+        painter.end()
 
 
 class ModeCard(QFrame):
-    """Интерактивная карточка выбора режима с ховером и анимацией клика."""
+    """Интерактивная карточка выбора режима работы («Инженерное КБ»)."""
+
     clicked = pyqtSignal()
 
-    def __init__(self, title, btn_text, is_primary=True, parent=None):
+    def __init__(
+        self,
+        title,
+        btn_text,
+        is_primary=True,
+        parent=None,
+        *,
+        tag="",
+        description="",
+        icon_name="book",
+    ):
         super().__init__(parent)
         self.setCursor(QCursor(Qt.PointingHandCursor))
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setMinimumHeight(130)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setMinimumHeight(170)
 
+        border_hover = COLOR_PRIMARY if is_primary else COLOR_PRIMARY_DARK
         self.normal_style = f"""
             QFrame {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 12px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """
         self.hover_style = f"""
             QFrame {{
                 background-color: #FFFFFF;
-                border: 2px solid {COLOR_PRIMARY if is_primary else COLOR_PRIMARY_HOVER};
-                border-radius: 12px;
+                border: 2px solid {border_hover};
+                border-radius: 3px;
             }}
         """
         self.setStyleSheet(self.normal_style)
 
-        # Тень
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(16)
-        shadow.setColor(QColor(0, 0, 0, 18))
-        shadow.setOffset(0, 4)
-        self.setGraphicsEffect(shadow)
-
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(16)
+        layout.setSpacing(10)
+
+        # Верхняя строка: технический код модуля + векторная иконка
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(8)
+
+        tag_text = tag or ("01  /  ТЕОРИЯ И ТТХ" if is_primary else "02  /  СЕТЕВОЙ ЗАЧЁТ")
+        tag_color = COLOR_PRIMARY if is_primary else COLOR_SUCCESS
+        self._tag_label = QLabel(tag_text)
+        self._tag_label.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {tag_color}; letter-spacing: 0.4px; border: none; background: transparent;"
+        )
+        top_row.addWidget(self._tag_label)
+        top_row.addStretch()
+
+        icon_color = COLOR_PRIMARY_DARK if is_primary else COLOR_SUCCESS
+        self._icon_label = QLabel()
+        self._icon_label.setFixedSize(26, 26)
+        self._icon_label.setAlignment(Qt.AlignCenter)
+        self._icon_label.setStyleSheet("border: none; background: transparent;")
+        self._icon_label.setPixmap(svg_pixmap(icon_name, color=icon_color, size=22))
+        top_row.addWidget(self._icon_label)
+        layout.addLayout(top_row)
 
         lbl_title = QLabel(title)
-        lbl_title.setStyleSheet(f"font-size: 22px; font-weight: bold; color: {COLOR_PRIMARY_DARK}; border: none;")
+        lbl_title.setWordWrap(True)
+        lbl_title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 21px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none; background: transparent;"
+        )
         layout.addWidget(lbl_title)
+
+        if description:
+            self._desc_label = QLabel(description)
+            self._desc_label.setWordWrap(True)
+            self._desc_label.setStyleSheet(
+                f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none; background: transparent;"
+            )
+            layout.addWidget(self._desc_label)
+
         layout.addStretch()
 
-        # Кнопка действия внизу карточки
+        # Кнопка действия во всю ширину карточки
         self.action_btn = QPushButton(btn_text)
         self.action_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        btn_bg = COLOR_PRIMARY if is_primary else COLOR_PRIMARY_HOVER
-        self.action_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {btn_bg};
-                color: {COLOR_TEXT_LIGHT};
-                font-size: 14px;
-                font-weight: 600;
-                border-radius: 8px;
-                border: none;
-                padding: 10px 20px;
-            }}
-            QPushButton:hover {{
-                background-color: {COLOR_PRIMARY_HOVER if is_primary else COLOR_PRIMARY_DARK};
-            }}
-        """)
+        self.action_btn.setMinimumHeight(44)
+        self.action_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.action_btn.setStyleSheet(BTN_PRIMARY_STYLE if is_primary else BTN_SECONDARY_STYLE)
         self.action_btn.clicked.connect(self.clicked.emit)
-        layout.addWidget(self.action_btn, 0, Qt.AlignRight)
+        layout.addWidget(self.action_btn)
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -93,13 +163,14 @@ class ModeCard(QFrame):
 
 
 class StartScreen(QMainWindow):
+    """Главное окно входа в учебно-тренировочный комплекс."""
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Тренажёр: Радиорелейные и спутниковые станции")
-        self.resize(1100, 850)
-        self.setMinimumSize(850, 650)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.resize(1120, 820)
+        self.setMinimumSize(900, 680)
+        self.setStyleSheet(f"QMainWindow {{ background-color: {COLOR_BG_MAIN}; }}")
 
         self.learning_window = None
         self.quiz_window = None
@@ -109,109 +180,227 @@ class StartScreen(QMainWindow):
         self.fio = ""
         self.group_name = ""
 
+        # Подсчёт состава базы станций
+        stations = load_stations()
+        self._total_stations = len(stations)
+        self._radio_count = sum(1 for s in stations if s.get("category") == "radio")
+        self._sat_count = sum(1 for s in stations if s.get("category") == "satellite")
+
         central = QWidget()
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setAlignment(Qt.AlignCenter)
-        layout.setContentsMargins(40, 30, 40, 30)
-        layout.setSpacing(18)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        # Верхняя панель заголовков
-        header_widget = QWidget()
-        header_layout = QVBoxLayout(header_widget)
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(4)
-        header_layout.setAlignment(Qt.AlignCenter)
+        # Верхняя формулярная панель
+        top_strip = QFrame()
+        top_strip.setFixedHeight(38)
+        top_strip.setStyleSheet(
+            f"background-color: {COLOR_CHROME}; "
+            f"border: none; border-bottom: 1.5px solid {COLOR_PRIMARY_DARK};"
+        )
+        strip_lay = QHBoxLayout(top_strip)
+        strip_lay.setContentsMargins(18, 0, 18, 0)
+        strip_lay.setSpacing(10)
 
-        title = QLabel("Тренажёр: Радиорелейные и спутниковые станции")
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 26px; font-weight: 800;")
-        header_layout.addWidget(title)
+        bar = QFrame()
+        bar.setFixedSize(7, 17)
+        bar.setStyleSheet(f"background-color: {COLOR_PRIMARY}; border: none;")
+        strip_lay.addWidget(bar)
 
-        subtitle = QLabel("Учебный комплекс изучения ТТХ и контроля знаний")
-        subtitle.setAlignment(Qt.AlignCenter)
-        subtitle.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY}; font-size: 14px; font-weight: 500;")
-        header_layout.addWidget(subtitle)
-        layout.addWidget(header_widget)
+        sys_lbl = QLabel("ТРЕНАЖЁР: РАДИОРЕЛЕЙНЫЕ И СПУТНИКОВЫЕ СТАНЦИИ")
+        sys_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none;"
+        )
+        strip_lay.addWidget(sys_lbl)
+        strip_lay.addStretch()
 
-        # Контейнер для фото/иллюстрации
-        self.img_container = QFrame()
-        self.img_container.setStyleSheet(f"""
-            QFrame {{
+        client_tag = QLabel("СКРСС · КЛИЕНТ")
+        client_tag.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        strip_lay.addWidget(client_tag)
+        outer.addWidget(top_strip)
+
+        # Основной контент
+        content = QVBoxLayout()
+        content.setContentsMargins(28, 22, 28, 24)
+        content.setSpacing(20)
+
+        # Split Hero Card: слева текст + счётчики, справа иллюстрация
+        hero = QFrame()
+        hero.setStyleSheet(f"""
+            QFrame#HeroCard {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 12px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
-        img_layout = QVBoxLayout(self.img_container)
-        img_layout.setContentsMargins(10, 10, 10, 10)
+        hero.setObjectName("HeroCard")
+        hero_lay = QHBoxLayout(hero)
+        hero_lay.setContentsMargins(0, 0, 0, 0)
+        hero_lay.setSpacing(0)
 
-        self.img_label = QLabel()
-        self.img_label.setAlignment(Qt.AlignCenter)
-        self.img_label.setMinimumHeight(240)
-        self.img_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.img_label.setStyleSheet("border: none; background: transparent;")
+        hero_left = QWidget()
+        hero_left.setMinimumWidth(410)
+        hero_left.setMaximumWidth(470)
+        hero_left.setStyleSheet("background: transparent; border: none;")
+        left_lay = QVBoxLayout(hero_left)
+        left_lay.setContentsMargins(26, 24, 24, 22)
+        left_lay.setSpacing(10)
 
+        eyebrow = QLabel("УЧЕБНО-ТРЕНИРОВОЧНЫЙ КОМПЛЕКС")
+        eyebrow.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY}; letter-spacing: 0.4px;"
+        )
+        left_lay.addWidget(eyebrow)
+
+        title = QLabel("РАДИОРЕЛЕЙНЫЕ\nИ СПУТНИКОВЫЕ\nСТАНЦИИ СВЯЗИ")
+        title.setWordWrap(True)
+        title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 28px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK};"
+        )
+        left_lay.addWidget(title)
+
+        subtitle = QLabel(
+            "Справочник назначений, тактико-технические характеристики, "
+            "фотоматериалы и сетевой контроль знаний."
+        )
+        subtitle.setWordWrap(True)
+        subtitle.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px;")
+        left_lay.addWidget(subtitle)
+        left_lay.addStretch()
+
+        # Два счётчика внизу Hero
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(12)
+
+        stat_db = QFrame()
+        stat_db.setStyleSheet(
+            f"QFrame {{ background-color: {COLOR_CARD_BG_ALT}; "
+            f"border: 1px solid {COLOR_BORDER}; border-radius: 2px; }}"
+        )
+        stat_db_lay = QVBoxLayout(stat_db)
+        stat_db_lay.setContentsMargins(12, 10, 12, 10)
+        stat_db_lay.setSpacing(2)
+        stat_db_k = QLabel("КОМПЛЕКСОВ В БАЗЕ")
+        stat_db_k.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 10px; font-weight: 700; "
+            f"color: {COLOR_TEXT_MUTED}; border: none;"
+        )
+        stat_db_v = QLabel(f"{self._total_stations} ({self._radio_count} РРС / {self._sat_count} ССС)")
+        stat_db_v.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 15px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none;"
+        )
+        stat_db_lay.addWidget(stat_db_k)
+        stat_db_lay.addWidget(stat_db_v)
+        stats_row.addWidget(stat_db)
+
+        stat_prog = QFrame()
+        stat_prog.setStyleSheet(
+            f"QFrame {{ background-color: {COLOR_SUCCESS_BG}; "
+            f"border: 1px solid {COLOR_SUCCESS}; border-radius: 2px; }}"
+        )
+        stat_prog_lay = QVBoxLayout(stat_prog)
+        stat_prog_lay.setContentsMargins(12, 10, 12, 10)
+        stat_prog_lay.setSpacing(2)
+        stat_prog_k = QLabel("ПРОЙДЕНО В СЕССИИ")
+        stat_prog_k.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 10px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        self._progress_value_label = QLabel(f"0 ИЗ {self._total_stations} (0%)")
+        self._progress_value_label.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 15px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        stat_prog_lay.addWidget(stat_prog_k)
+        stat_prog_lay.addWidget(self._progress_value_label)
+        stats_row.addWidget(stat_prog)
+
+        left_lay.addLayout(stats_row)
+        hero_lay.addWidget(hero_left)
+
+        # Вертикальный разделитель тушью
+        vsep = QFrame()
+        vsep.setFixedWidth(1)
+        vsep.setStyleSheet(f"background-color: {COLOR_PRIMARY_DARK}; border: none;")
+        hero_lay.addWidget(vsep)
+
+        # Правая часть: изометрическая иллюстрация комплекса
         pix = get_cached_pixmap("images/start_background.png")
-        if pix and not pix.isNull():
-            self.current_pixmap = pix
-        else:
-            self.img_label.setText("📷 Иллюстрация комплекса")
-            self.img_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 16px; border: none;")
+        self.current_pixmap = pix if (pix and not pix.isNull()) else None
+        self.img_label = _HeroArtwork(self.current_pixmap)
+        hero_lay.addWidget(self.img_label, 1)
 
-        img_layout.addWidget(self.img_label)
-        layout.addWidget(self.img_container, 4)
+        content.addWidget(hero, 3)
 
-        # Карточки режимов работы (Обучение и Контроль)
+        # Нижние карточки выбора режима
         cards_layout = QHBoxLayout()
-        cards_layout.setSpacing(24)
+        cards_layout.setSpacing(20)
 
         card_learn = ModeCard(
-            title="Обучение",
-            btn_text="Начать обучение →",
+            title="Режим обучения и справочник",
+            btn_text="Начать обучение  →",
             is_primary=True,
-            parent=self
+            parent=self,
+            tag="01  /  ТЕОРИЯ И ТТХ",
+            description=(
+                "Полный каталог станций, назначение, таблицы характеристик, "
+                "увеличение фото и локальная самопроверка."
+            ),
+            icon_name="book",
         )
         card_learn.clicked.connect(self.open_learning)
         cards_layout.addWidget(card_learn)
 
         card_quiz = ModeCard(
-            title="Контроль знаний",
-            btn_text="Пройти тестирование →",
+            title="Контроль знаний на сервере",
+            btn_text="Подключиться к серверу  →",
             is_primary=False,
-            parent=self
+            parent=self,
+            tag="02  /  СЕТЕВОЙ ЗАЧЁТ",
+            description=(
+                "Ввод ФИО и группы (например: 132), автообнаружение пульта "
+                "преподавателя и сдача экзаменационного билета."
+            ),
+            icon_name="shield",
         )
         card_quiz.clicked.connect(self.open_quiz)
         cards_layout.addWidget(card_quiz)
 
-        layout.addLayout(cards_layout, 2)
+        content.addLayout(cards_layout, 2)
+        outer.addLayout(content)
 
-    def update_image(self):
-        if not self.current_pixmap:
-            return
-        w = max(260, self.img_label.width() - 16)
-        h = max(180, self.img_label.height() - 16)
-        if getattr(self, "_last_img_size", None) == (w, h):
-            return
-        self._last_img_size = (w, h)
-        self.img_label.setPixmap(
-            self.current_pixmap.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        )
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.update_image()
+    def _refresh_session_progress(self):
+        studied = 0
+        if self.learning_window is not None:
+            studied = len(getattr(self.learning_window, "studied", set()))
+        pct = int(round((studied / self._total_stations) * 100)) if self._total_stations else 0
+        self._progress_value_label.setText(f"{studied} ИЗ {self._total_stations} ({pct}%)")
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.update_image()
+        self._refresh_session_progress()
         self.api_client = None
         self.fio = ""
         self.group_name = ""
 
     def open_learning(self):
         from ui.learning_window import LearningWindow
+        prev_studied = set(getattr(self.learning_window, "studied", set())) if self.learning_window else set()
         self.learning_window = LearningWindow(back_callback=self.show)
+        if prev_studied:
+            self.learning_window.studied.update(prev_studied)
+            for idx in range(self.learning_window.tabs.count()):
+                w = self.learning_window.tabs.widget(idx)
+                if hasattr(w, "refresh_list"):
+                    w.refresh_list()
         self.learning_window.show()
         self.hide()
 

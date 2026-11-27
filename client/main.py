@@ -6,10 +6,13 @@ sys.path.insert(0, current_dir)
 ui_dir = os.path.join(current_dir, "ui")
 if ui_dir not in sys.path:
     sys.path.insert(0, ui_dir)
-root_dir = os.path.abspath(os.path.join(current_dir, ".."))
-shared_dir = os.path.join(root_dir, "shared")
-if shared_dir not in sys.path:
-    sys.path.insert(0, shared_dir)
+meipass = getattr(sys, "_MEIPASS", None)
+shared_candidates = (
+    [os.path.join(meipass, "shared")] if meipass else []
+) + [os.path.abspath(os.path.join(current_dir, "..", "shared"))]
+for shared_dir in shared_candidates:
+    if os.path.isdir(shared_dir) and shared_dir not in sys.path:
+        sys.path.insert(0, shared_dir)
 
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import Qt
@@ -19,6 +22,8 @@ from styles import GLOBAL_APP_STYLE
 
 if False:
     # PyInstaller static analysis hooks (ensures all dynamic imports are packaged in onefile EXE)
+    import PyQt5.QtSvg  # noqa: F401
+    import kb_theme  # noqa: F401
     import requests  # noqa: F401
     import ui.learning_window  # noqa: F401
     import ui.quiz_window  # noqa: F401

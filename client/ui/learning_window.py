@@ -1,71 +1,119 @@
 """
-Окно режима обучения (каталог станций, ТТХ, фото и самопроверка).
+Окно режима обучения (каталог станций, ТТХ, фото и самопроверка)
+в стиле «Инженерное КБ».
 """
+
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QListWidget,
     QListWidgetItem, QLabel, QTextEdit, QPushButton, QTabWidget,
     QSplitter, QMessageBox, QSizePolicy, QLineEdit, QDialog,
     QFrame
 )
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QPixmap, QColor, QCursor
+from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtGui import QColor, QCursor
 
-from logic.data_loader import load_stations, resource_path, get_cached_pixmap
+from logic.data_loader import load_stations, get_cached_pixmap
 from logic.specs_formatter import build_specs_html
 
 from styles import (
-    COLOR_PRIMARY, COLOR_PRIMARY_DARK, COLOR_PRIMARY_HOVER,
-    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CARD_BG, COLOR_BORDER,
-    COLOR_TEXT_PRIMARY, COLOR_TEXT_SECONDARY, COLOR_TEXT_MUTED,
-    COLOR_SUCCESS, COLOR_SUCCESS_BG, BTN_PRIMARY_STYLE,
-    BTN_SECONDARY_STYLE, make_badge_html
+    COLOR_PRIMARY, COLOR_PRIMARY_DARK,
+    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT,
+    COLOR_BORDER, COLOR_TEXT_PRIMARY, COLOR_TEXT_MUTED, COLOR_WHITE,
+    COLOR_SUCCESS, COLOR_SUCCESS_BG,
+    FONT_DISPLAY, FONT_MONO,
+    BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE,
+    make_badge_html, svg_icon, svg_pixmap
 )
 
 
 class ImageViewerDialog(QDialog):
-    """Полноразмерный модальный просмотр фото станции с высоким качеством."""
+    """Полноразмерный модальный просмотр фото станции на контрастной белой подложке."""
 
     def __init__(self, pixmap, title_text, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"Просмотр: {title_text}")
-        self.resize(1000, 750)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.resize(980, 720)
+        self.setMinimumSize(680, 500)
+        self.setStyleSheet(f"QDialog {{ background-color: {COLOR_BG_MAIN}; }}")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(12)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Верхняя панель
+        top_strip = QFrame()
+        top_strip.setFixedHeight(38)
+        top_strip.setStyleSheet(
+            f"background-color: {COLOR_CHROME}; "
+            f"border: none; border-bottom: 1.5px solid {COLOR_PRIMARY_DARK};"
+        )
+        strip_lay = QHBoxLayout(top_strip)
+        strip_lay.setContentsMargins(16, 0, 16, 0)
+        strip_lay.setSpacing(10)
+
+        bar = QFrame()
+        bar.setFixedSize(7, 16)
+        bar.setStyleSheet(f"background-color: {COLOR_PRIMARY}; border: none;")
+        strip_lay.addWidget(bar)
+
+        strip_lbl = QLabel("ПРОСМОТР ФОТОМАТЕРИАЛА  ·  ПОЛНЫЙ РАЗМЕР")
+        strip_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none;"
+        )
+        strip_lay.addWidget(strip_lbl)
+        strip_lay.addStretch()
+
+        tag_lbl = QLabel(f"{title_text} · 100%")
+        tag_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        strip_lay.addWidget(tag_lbl)
+        root.addWidget(top_strip)
+
+        # Контент
+        body = QVBoxLayout()
+        body.setContentsMargins(24, 16, 24, 20)
+        body.setSpacing(12)
 
         header = QLabel(title_text)
         header.setAlignment(Qt.AlignCenter)
-        header.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {COLOR_PRIMARY_DARK};")
-        layout.addWidget(header)
+        header.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 20px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK};"
+        )
+        body.addWidget(header)
 
         img_frame = QFrame()
         img_frame.setStyleSheet(f"""
             QFrame {{
-                background-color: #FFFFFF;
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
+                background-color: {COLOR_WHITE};
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
         frame_layout = QVBoxLayout(img_frame)
-        frame_layout.setContentsMargins(10, 10, 10, 10)
+        frame_layout.setContentsMargins(12, 12, 12, 12)
 
         self.label = QLabel()
         self.label.setAlignment(Qt.AlignCenter)
         self.label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.label.setStyleSheet("border: none; background: transparent;")
         self.pixmap = pixmap
 
         frame_layout.addWidget(self.label)
-        layout.addWidget(img_frame, 1)
+        body.addWidget(img_frame, 1)
 
-        close_btn = QPushButton("Закрыть")
-        close_btn.setMinimumHeight(40)
-        close_btn.setMinimumWidth(140)
+        close_btn = QPushButton("Закрыть просмотр")
+        close_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        close_btn.setMinimumHeight(42)
+        close_btn.setMinimumWidth(190)
         close_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         close_btn.clicked.connect(self.close)
-        layout.addWidget(close_btn, 0, Qt.AlignCenter)
+        body.addWidget(close_btn, 0, Qt.AlignCenter)
 
+        root.addLayout(body)
         self.update_image()
 
     def update_image(self):
@@ -90,6 +138,7 @@ class ImageViewerDialog(QDialog):
 
 
 class StationListWidget(QWidget):
+    """Вкладка категории станций: левый каталог с поиском и правая карточка ТТХ."""
 
     def __init__(self, category, parent_window):
         super().__init__()
@@ -100,6 +149,9 @@ class StationListWidget(QWidget):
         self.studied = parent_window.studied
         self.current_station = None
         self.current_pixmap = None
+
+        self._icon_done = svg_icon("check", color=COLOR_SUCCESS, size=15)
+        self._icon_todo = svg_icon("circle", color=COLOR_BORDER, size=13)
 
         self.init_ui()
 
@@ -112,30 +164,39 @@ class StationListWidget(QWidget):
 
         # Левая панель: Поиск и список станций
         left = QWidget()
+        left.setMinimumWidth(260)
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 12, 0)
         left_layout.setSpacing(10)
 
-        # Заголовок списка с бейджем прогресса
         list_header = QHBoxLayout()
         list_title = QLabel("Список станций:")
-        list_title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 16px; font-weight: 700;")
+        list_title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 16px; font-weight: 700;"
+        )
         list_header.addWidget(list_title)
+        list_header.addStretch()
 
         self.progress_label = QLabel()
-        self.progress_label.setStyleSheet("font-size: 12px; font-weight: 600;")
         list_header.addWidget(self.progress_label, 0, Qt.AlignRight)
         left_layout.addLayout(list_header)
 
-        # Быстрый поиск
+        # Поиск с векторной иконкой
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("🔍 Поиск по названию...")
+        self.search_input.setPlaceholderText("Поиск по названию...")
         self.search_input.setClearButtonEnabled(True)
+        self.search_input.addAction(
+            svg_icon("search", color=COLOR_TEXT_MUTED, size=16),
+            QLineEdit.LeadingPosition,
+        )
         self.search_input.textChanged.connect(self.on_search_changed)
         left_layout.addWidget(self.search_input)
 
         # Список станций
         self.list_widget = QListWidget()
+        self.list_widget.setIconSize(QSize(15, 15))
+        self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.list_widget.currentRowChanged.connect(self.on_station_selected)
         left_layout.addWidget(self.list_widget)
@@ -146,78 +207,110 @@ class StationListWidget(QWidget):
         right_layout.setContentsMargins(12, 0, 0, 0)
         right_layout.setSpacing(12)
 
-        # Карточка заголовка выбранной станции
+        # Шапка выбранной станции
         title_card = QFrame()
         title_card.setStyleSheet(f"""
             QFrame {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
-                padding: 12px 18px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
         t_layout = QHBoxLayout(title_card)
-        t_layout.setContentsMargins(0, 0, 0, 0)
+        t_layout.setContentsMargins(18, 12, 18, 12)
+        t_layout.setSpacing(12)
 
         self.title_label = QLabel("Выберите станцию из списка слева")
         self.title_label.setWordWrap(True)
-        self.title_label.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 20px; font-weight: 700; border: none;")
-        t_layout.addWidget(self.title_label)
-        t_layout.addStretch()
+        self.title_label.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 21px; font-weight: 700; border: none;"
+        )
+        t_layout.addWidget(self.title_label, 1)
+
+        cat_tag = "РАДИОРЕЛЕЙНАЯ (РРС)" if self.category == "radio" else "СПУТНИКОВАЯ (ССС)"
+        cat_lbl = QLabel(cat_tag)
+        cat_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; color: {COLOR_PRIMARY}; "
+            "font-size: 11px; font-weight: 700; border: none;"
+        )
+        t_layout.addWidget(cat_lbl)
 
         self.station_status_badge = QLabel()
         self.station_status_badge.setStyleSheet("border: none;")
         t_layout.addWidget(self.station_status_badge)
         right_layout.addWidget(title_card)
 
-        # Контейнер для фото с подсказкой зума
+        # Контейнер фото на чистом белом фоне (для читаемости чёрных выносок на схемах)
         self.img_card = QFrame()
         self.img_card.setCursor(QCursor(Qt.PointingHandCursor))
         self.img_card.setStyleSheet(f"""
-            QFrame {{
-                background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
+            QFrame#PhotoViewport {{
+                background-color: {COLOR_WHITE};
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
-            QFrame:hover {{
+            QFrame#PhotoViewport:hover {{
                 border-color: {COLOR_PRIMARY};
             }}
         """)
+        self.img_card.setObjectName("PhotoViewport")
         img_layout = QVBoxLayout(self.img_card)
         img_layout.setContentsMargins(8, 8, 8, 8)
-        img_layout.setSpacing(4)
+        img_layout.setSpacing(6)
 
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignCenter)
         self.image_label.setMinimumHeight(200)
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.image_label.setStyleSheet("border: none; background: transparent;")
-        img_layout.addWidget(self.image_label)
+        img_layout.addWidget(self.image_label, 1)
 
-        self.zoom_hint = QLabel("🔍 Нажмите на фото для просмотра в полном размере")
+        # Полоса увеличения фото с векторной иконкой лупы
+        self._zoom_bar = QFrame()
+        self._zoom_bar.setStyleSheet(
+            f"QFrame {{ background-color: {COLOR_CHROME}; "
+            f"border: 1px solid {COLOR_BORDER}; border-radius: 2px; }}"
+        )
+        zoom_lay = QHBoxLayout(self._zoom_bar)
+        zoom_lay.setContentsMargins(10, 4, 10, 4)
+        zoom_lay.setSpacing(6)
+        zoom_lay.addStretch()
+
+        zoom_ico = QLabel()
+        zoom_ico.setPixmap(svg_pixmap("zoom", color=COLOR_PRIMARY_DARK, size=14))
+        zoom_ico.setStyleSheet("border: none; background: transparent;")
+        zoom_lay.addWidget(zoom_ico)
+
+        self.zoom_hint = QLabel("Нажмите на фото для просмотра в полном размере")
         self.zoom_hint.setAlignment(Qt.AlignCenter)
-        self.zoom_hint.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 11px; border: none;")
-        img_layout.addWidget(self.zoom_hint)
+        self.zoom_hint.setStyleSheet(
+            f"color: {COLOR_PRIMARY_DARK}; font-size: 12px; font-weight: 600; "
+            "border: none; background: transparent;"
+        )
+        zoom_lay.addWidget(self.zoom_hint)
+        zoom_lay.addStretch()
 
+        img_layout.addWidget(self._zoom_bar)
         self.img_card.mousePressEvent = self.open_full_image
         right_layout.addWidget(self.img_card, 3)
 
-        # Карточка ТТХ
+        # Карточка назначения и ТТХ
         self.info_text = QTextEdit()
         self.info_text.setReadOnly(True)
         self.info_text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.info_text.setStyleSheet(f"""
             QTextEdit {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
-                padding: 14px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
+                padding: 12px 14px;
             }}
         """)
         right_layout.addWidget(self.info_text, 4)
 
         # Кнопка самопроверки
-        self.study_button = QPushButton("Пройти самопроверку по станции →")
+        self.study_button = QPushButton("Пройти самопроверку по станции  →")
         self.study_button.setCursor(QCursor(Qt.PointingHandCursor))
         self.study_button.setEnabled(False)
         self.study_button.setMinimumHeight(46)
@@ -232,7 +325,6 @@ class StationListWidget(QWidget):
         splitter.setStretchFactor(1, 3)
 
         layout.addWidget(splitter)
-
         self.refresh_list()
 
     def on_search_changed(self, text):
@@ -252,13 +344,18 @@ class StationListWidget(QWidget):
         total_count = len(self.stations)
 
         self.progress_label.setText(
-            make_badge_html(f"{studied_count} / {total_count} изучено", COLOR_PRIMARY_PALE, COLOR_PRIMARY_DARK)
+            make_badge_html(
+                f"{studied_count} / {total_count} изучено",
+                COLOR_PRIMARY_PALE,
+                COLOR_PRIMARY,
+                COLOR_PRIMARY,
+            )
         )
 
         for s in self.filtered_stations:
             is_done = s["id"] in self.studied
-            icon = "✓ " if is_done else "○ "
-            item = QListWidgetItem(icon + s["name"])
+            item = QListWidgetItem(s["name"])
+            item.setIcon(self._icon_done if is_done else self._icon_todo)
             item.setData(Qt.UserRole, s["id"])
             if is_done:
                 item.setForeground(QColor(COLOR_SUCCESS))
@@ -266,6 +363,8 @@ class StationListWidget(QWidget):
 
         if self.filtered_stations:
             self.list_widget.setCurrentRow(0)
+        if hasattr(self.parent_window, "update_header_progress"):
+            self.parent_window.update_header_progress()
 
     def on_station_selected(self, row):
         if not hasattr(self, "title_label") or not hasattr(self, "info_text") or not hasattr(self, "station_status_badge"):
@@ -279,9 +378,13 @@ class StationListWidget(QWidget):
 
         is_done = station["id"] in self.studied
         if is_done:
-            self.station_status_badge.setText(make_badge_html("Изучено", COLOR_SUCCESS_BG, COLOR_SUCCESS))
+            self.station_status_badge.setText(
+                make_badge_html("Изучено", COLOR_SUCCESS_BG, COLOR_SUCCESS, COLOR_SUCCESS)
+            )
         else:
-            self.station_status_badge.setText(make_badge_html("Не изучено", "#F1F5F9", COLOR_TEXT_MUTED))
+            self.station_status_badge.setText(
+                make_badge_html("Не изучено", COLOR_CARD_BG_ALT, COLOR_TEXT_MUTED, COLOR_BORDER)
+            )
 
         self.current_pixmap = None
 
@@ -290,28 +393,33 @@ class StationListWidget(QWidget):
             if pix and not pix.isNull():
                 self.current_pixmap = pix
                 self.update_image()
+                self._zoom_bar.show()
                 self.zoom_hint.show()
             else:
                 self._last_img_key = None
                 self.image_label.clear()
                 self.image_label.setText(f"(изображение не найдено: {station['image']})")
                 self.image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
+                self._zoom_bar.hide()
                 self.zoom_hint.hide()
         else:
             self._last_img_key = None
             self.image_label.clear()
             self.image_label.setText("(изображение отсутствует)")
             self.image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
+            self._zoom_bar.hide()
             self.zoom_hint.hide()
 
         purpose = station.get("purpose", "—")
         specs_html = build_specs_html(station)
 
         html = f"""
-        <div style="margin-bottom: 12px;">
-            <b style="color: {COLOR_PRIMARY_DARK}; font-size: 15px;">Назначение комплекса:</b>
-            <p style="color: {COLOR_TEXT_PRIMARY}; font-size: 14px; line-height: 1.5; margin: 6px 0 12px 0;">{purpose}</p>
-        </div>
+        <table width="100%" cellspacing="0" cellpadding="10" style="background-color: {COLOR_BG_MAIN}; border: 1px solid {COLOR_BORDER}; margin-bottom: 12px;">
+            <tr><td>
+                <b style="color: {COLOR_PRIMARY_DARK}; font-size: 14px;">Назначение комплекса:</b>
+                <p style="color: {COLOR_TEXT_PRIMARY}; font-size: 13px; line-height: 1.45; margin: 4px 0 0 0;">{purpose}</p>
+            </td></tr>
+        </table>
         {specs_html}
         """
 
@@ -380,26 +488,69 @@ class StationListWidget(QWidget):
 
 
 class LearningWindow(QMainWindow):
+    """Окно каталога станций с разделением на РРС и ССС."""
 
     def __init__(self, back_callback):
         super().__init__()
         self.back_callback = back_callback
         self.studied = set()
+        self._total_stations = len(load_stations())
 
         self.setWindowTitle("Режим обучения — Каталог и ТТХ станций")
-        self.resize(1350, 850)
-        self.setMinimumSize(950, 650)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.resize(1320, 840)
+        self.setMinimumSize(960, 660)
+        self.setStyleSheet(f"QMainWindow {{ background-color: {COLOR_BG_MAIN}; }}")
 
         central = QWidget()
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(24, 18, 24, 18)
-        layout.setSpacing(14)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Верхняя панель навигации
+        # Верхняя формулярная полоса
+        top_strip = QFrame()
+        top_strip.setFixedHeight(38)
+        top_strip.setStyleSheet(
+            f"background-color: {COLOR_CHROME}; "
+            f"border: none; border-bottom: 1.5px solid {COLOR_PRIMARY_DARK};"
+        )
+        strip_lay = QHBoxLayout(top_strip)
+        strip_lay.setContentsMargins(18, 0, 18, 0)
+        strip_lay.setSpacing(10)
+
+        bar = QFrame()
+        bar.setFixedSize(7, 16)
+        bar.setStyleSheet(f"background-color: {COLOR_PRIMARY}; border: none;")
+        strip_lay.addWidget(bar)
+
+        strip_lbl = QLabel("ОБУЧЕНИЕ  ·  КАТАЛОГ СТАНЦИЙ, ТТХ И ФОТО")
+        strip_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK}; border: none;"
+        )
+        strip_lay.addWidget(strip_lbl)
+        strip_lay.addStretch()
+
+        self._header_progress_lbl = QLabel(f"ИЗУЧЕНО: 0 / {self._total_stations}")
+        self._header_progress_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+            f"color: {COLOR_SUCCESS}; border: none;"
+        )
+        strip_lay.addWidget(self._header_progress_lbl)
+        root.addWidget(top_strip)
+
+        # Основной блок
+        layout = QVBoxLayout()
+        layout.setContentsMargins(20, 14, 20, 18)
+        layout.setSpacing(12)
+
+        # Верхняя навигация
         top = QHBoxLayout()
-        back_btn = QPushButton("← На главный экран")
+        top.setSpacing(14)
+
+        back_btn = QPushButton("На главный экран")
+        back_btn.setIcon(svg_icon("back", color=COLOR_PRIMARY_DARK, size=16))
+        back_btn.setIconSize(QSize(16, 16))
         back_btn.setCursor(QCursor(Qt.PointingHandCursor))
         back_btn.setMinimumHeight(40)
         back_btn.setStyleSheet(BTN_SECONDARY_STYLE)
@@ -407,7 +558,10 @@ class LearningWindow(QMainWindow):
         top.addWidget(back_btn)
 
         window_title = QLabel("Учебный каталог средств связи")
-        window_title.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {COLOR_PRIMARY_DARK}; margin-left: 12px;")
+        window_title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 19px; font-weight: 700; "
+            f"color: {COLOR_PRIMARY_DARK};"
+        )
         top.addWidget(window_title)
         top.addStretch()
         layout.addLayout(top)
@@ -416,9 +570,31 @@ class LearningWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.tabBar().setElideMode(Qt.ElideNone)
         self.tabs.tabBar().setExpanding(True)
-        self.tabs.addTab(StationListWidget("radio", self), "Радиорелейные станции")
-        self.tabs.addTab(StationListWidget("satellite", self), "Спутниковые станции")
+        self.tabs.setIconSize(QSize(18, 18))
+
+        radio_widget = StationListWidget("radio", self)
+        sat_widget = StationListWidget("satellite", self)
+
+        self.tabs.addTab(
+            radio_widget,
+            svg_icon("radar", color=COLOR_PRIMARY_DARK, size=18),
+            "Радиорелейные станции",
+        )
+        self.tabs.addTab(
+            sat_widget,
+            svg_icon("dish", color=COLOR_PRIMARY_DARK, size=18),
+            "Спутниковые станции",
+        )
         layout.addWidget(self.tabs)
+        root.addLayout(layout)
+
+        self.update_header_progress()
+
+    def update_header_progress(self):
+        if hasattr(self, "_header_progress_lbl"):
+            self._header_progress_lbl.setText(
+                f"ИЗУЧЕНО: {len(self.studied)} / {self._total_stations}"
+            )
 
     def go_back(self):
         self.close()

@@ -1,3 +1,8 @@
+"""
+Главное окно сервера преподавателя, диалоги запуска контроля и истории попыток
+в стиле «Инженерное КБ».
+"""
+
 import os
 import sys
 import json
@@ -6,19 +11,20 @@ from datetime import datetime
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
-    QMessageBox, QComboBox, QDialog, QDialogButtonBox, QAbstractItemView,
+    QMessageBox, QComboBox, QDialog, QAbstractItemView,
     QSizePolicy, QSplitter, QLineEdit, QListWidget, QListWidgetItem,
-    QScrollArea, QFrame, QGraphicsDropShadowEffect
+    QScrollArea, QFrame
 )
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QSize
 from PyQt5.QtGui import QFont, QColor, QCursor
 
 
 def _setup_paths():
     if hasattr(sys, "_MEIPASS"):
         base = sys._MEIPASS
-        if base not in sys.path:
-            sys.path.insert(0, base)
+        for candidate in (os.path.join(base, "shared"), base):
+            if os.path.isdir(candidate) and candidate not in sys.path:
+                sys.path.insert(0, candidate)
         data_path = os.path.join(base, "data")
     else:
         current = os.path.dirname(os.path.abspath(__file__))
@@ -39,18 +45,19 @@ from config import (  # noqa: E402
     STUDENT_TIMEOUT, CONNECTION_TIMEOUT,
     QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS, QUIZ_PERCENT,
     SCORE_PER_QUESTION,
-    GRADE_5, GRADE_4, GRADE_3,
 )
 from database import Database  # noqa: E402
 from broadcast import Broadcaster  # noqa: E402
 
-from styles import (
+from styles import (  # noqa: E402
     COLOR_PRIMARY, COLOR_PRIMARY_DARK,
-    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CARD_BG, COLOR_BORDER,
-    COLOR_TEXT_PRIMARY, COLOR_TEXT_SECONDARY, COLOR_TEXT_MUTED,
+    COLOR_PRIMARY_PALE, COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT,
+    COLOR_BORDER, COLOR_TEXT_PRIMARY, COLOR_TEXT_MUTED, COLOR_TEXT_LIGHT,
     COLOR_SUCCESS, COLOR_SUCCESS_BG, COLOR_WARNING, COLOR_WARNING_BG,
-    COLOR_DANGER, COLOR_DANGER_BG, BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE,
-    BTN_DANGER_STYLE, make_badge_html
+    COLOR_DANGER, COLOR_DANGER_BG,
+    FONT_DISPLAY, FONT_MONO,
+    BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE, BTN_DANGER_STYLE,
+    make_badge_html, svg_icon, svg_pixmap
 )
 
 STATUS_LABELS = {
@@ -68,11 +75,59 @@ STATUS_COLORS = {
 }
 
 STATUS_BGS = {
-    "waiting": "#F1F5F9",
+    "waiting": COLOR_CARD_BG_ALT,
     "in_progress": COLOR_WARNING_BG,
     "finished": COLOR_SUCCESS_BG,
     "interrupted": COLOR_DANGER_BG,
 }
+
+_DARK_TABLE_HEADER_QSS = f"""
+QHeaderView::section {{
+    background-color: {COLOR_PRIMARY_DARK};
+    color: {COLOR_TEXT_LIGHT};
+    padding: 9px 10px;
+    border: none;
+    border-right: 1px solid #2F312E;
+    font-family: {FONT_MONO};
+    font-weight: 700;
+    font-size: 11px;
+}}
+"""
+
+
+def _add_formula_strip(parent_layout, title_text: str, right_text: str) -> QLabel:
+    """Создаёт стандартную верхнюю формулярную полосу окна/диалога."""
+    strip = QFrame()
+    strip.setFixedHeight(38)
+    strip.setStyleSheet(
+        f"background-color: {COLOR_CHROME}; "
+        f"border: none; border-bottom: 1.5px solid {COLOR_PRIMARY_DARK};"
+    )
+    lay = QHBoxLayout(strip)
+    lay.setContentsMargins(18, 0, 18, 0)
+    lay.setSpacing(10)
+
+    bar = QFrame()
+    bar.setFixedSize(7, 16)
+    bar.setStyleSheet(f"background-color: {COLOR_PRIMARY}; border: none;")
+    lay.addWidget(bar)
+
+    left_lbl = QLabel(title_text)
+    left_lbl.setStyleSheet(
+        f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+        f"color: {COLOR_PRIMARY_DARK}; border: none;"
+    )
+    lay.addWidget(left_lbl)
+    lay.addStretch()
+
+    right_lbl = QLabel(right_text)
+    right_lbl.setStyleSheet(
+        f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; "
+        f"color: {COLOR_SUCCESS}; border: none;"
+    )
+    lay.addWidget(right_lbl)
+    parent_layout.addWidget(strip)
+    return right_lbl
 
 
 _stations_cache = None
@@ -97,10 +152,8 @@ def _calculate_question_count(total):
 
 
 def _grade_color(grade):
-    if grade == 5:
+    if grade >= 4:
         return COLOR_SUCCESS
-    if grade == 4:
-        return "#15803D"
     if grade == 3:
         return COLOR_WARNING
     return COLOR_DANGER
@@ -115,95 +168,140 @@ def _fmt_time(seconds):
 
 
 class KpiCard(QFrame):
-    """Информационная карточка метрики для преподавателя."""
+    """Информационная карточка метрики с цветовой планкой для преподавателя."""
 
-    def __init__(self, title, initial_value="0", bg_color="#FFFFFF", parent=None):
+    def __init__(
+        self,
+        title,
+        initial_value="0",
+        bg_color=COLOR_CARD_BG,
+        parent=None,
+        *,
+        accent_color=COLOR_PRIMARY_DARK,
+    ):
         super().__init__(parent)
+        self.setMinimumHeight(82)
         self.setStyleSheet(f"""
-            QFrame {{
+            QFrame#KpiCard {{
                 background-color: {bg_color};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(10)
-        shadow.setColor(QColor(0, 0, 0, 10))
-        shadow.setOffset(0, 2)
-        self.setGraphicsEffect(shadow)
+        self.setObjectName("KpiCard")
 
-        layout = QVBoxLayout(self)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        bar = QFrame()
+        bar.setFixedWidth(5)
+        bar.setStyleSheet(f"background-color: {accent_color}; border: none;")
+        outer.addWidget(bar)
+
+        layout = QVBoxLayout()
         layout.setContentsMargins(14, 10, 14, 10)
-        layout.setSpacing(2)
+        layout.setSpacing(3)
 
-        self.title_lbl = QLabel(title)
-        self.title_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {COLOR_TEXT_SECONDARY}; text-transform: uppercase; border: none;")
+        self.title_lbl = QLabel(title.upper())
+        self.title_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 10px; font-weight: 700; "
+            f"color: {COLOR_TEXT_MUTED}; border: none; background: transparent;"
+        )
         layout.addWidget(self.title_lbl)
 
         self.value_lbl = QLabel(initial_value)
-        self.value_lbl.setStyleSheet(f"font-size: 22px; font-weight: 800; color: {COLOR_PRIMARY_DARK}; border: none;")
+        self.value_lbl.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; font-size: 26px; font-weight: 700; "
+            f"color: {accent_color}; border: none; background: transparent;"
+        )
         layout.addWidget(self.value_lbl)
+        outer.addLayout(layout, 1)
 
     def set_value(self, val):
         self.value_lbl.setText(str(val))
 
 
 class StartQuizDialog(QDialog):
+    """Модальный диалог выбора тематики и списка станций перед запуском контроля."""
 
-    SIZE_MULTI = (640, 740)
-    SIZE_SMALL = (520, 380)
+    SIZE_MULTI = (640, 720)
+    SIZE_SMALL = (540, 340)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Настройка и запуск контроля знаний")
         self.setFixedSize(*self.SIZE_SMALL)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.setStyleSheet(f"QDialog {{ background-color: {COLOR_BG_MAIN}; }}")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(14)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        _add_formula_strip(root, "НАСТРОЙКА И ЗАПУСК КОНТРОЛЯ ЗНАНИЙ", "НОВЫЙ БИЛЕТ")
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(24, 18, 24, 20)
+        layout.setSpacing(12)
 
         title = QLabel("Параметры нового билета")
-        title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 20px; font-weight: 700;")
+        title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 20px; font-weight: 700;"
+        )
         layout.addWidget(title)
 
         topic_lbl = QLabel("Тематика контроля:")
-        topic_lbl.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {COLOR_TEXT_PRIMARY};")
+        topic_lbl.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {COLOR_TEXT_PRIMARY};")
         layout.addWidget(topic_lbl)
 
         self.topic_combo = QComboBox()
-        self.topic_combo.addItem("Несколько станций (случайно)", "multi")
-        self.topic_combo.addItem("Все радиорелейные станции", "radio")
-        self.topic_combo.addItem("Все спутниковые станции", "satellite")
-        self.topic_combo.addItem("Все станции комплекса", "all")
-        self.topic_combo.addItem("📷 Фото — все станции", "photo_all")
-        self.topic_combo.addItem("📷 Фото — радиорелейные", "photo_radio")
-        self.topic_combo.addItem("📷 Фото — спутниковые", "photo_satellite")
+        cam_ico = svg_icon("camera", color=COLOR_PRIMARY, size=16)
+        radar_ico = svg_icon("radar", color=COLOR_PRIMARY_DARK, size=16)
+        dish_ico = svg_icon("dish", color=COLOR_PRIMARY_DARK, size=16)
+        book_ico = svg_icon("book", color=COLOR_PRIMARY, size=16)
+
+        self.topic_combo.addItem(book_ico, "Несколько станций (случайно)", "multi")
+        self.topic_combo.addItem(radar_ico, "Все радиорелейные станции", "radio")
+        self.topic_combo.addItem(dish_ico, "Все спутниковые станции", "satellite")
+        self.topic_combo.addItem(book_ico, "Все станции комплекса", "all")
+        self.topic_combo.addItem(cam_ico, "Фото — все станции", "photo_all")
+        self.topic_combo.addItem(cam_ico, "Фото — радиорелейные", "photo_radio")
+        self.topic_combo.addItem(cam_ico, "Фото — спутниковые", "photo_satellite")
+        self.topic_combo.setIconSize(QSize(16, 16))
         self.topic_combo.setMinimumHeight(42)
         self.topic_combo.currentIndexChanged.connect(self._on_topic_changed)
         layout.addWidget(self.topic_combo)
 
         self.multi_widget = QWidget()
         multi_layout = QVBoxLayout(self.multi_widget)
-        multi_layout.setContentsMargins(0, 0, 0, 0)
+        multi_layout.setContentsMargins(0, 4, 0, 0)
         multi_layout.setSpacing(8)
 
         self.stations_label = QLabel("Выберите станции для случайной выборки:")
-        self.stations_label.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {COLOR_TEXT_PRIMARY};")
+        self.stations_label.setStyleSheet(
+            f"font-size: 13px; font-weight: 700; color: {COLOR_TEXT_PRIMARY};"
+        )
         multi_layout.addWidget(self.stations_label)
 
         self.select_all_btn = QPushButton("Выбрать все / Снять все")
-        self.select_all_btn.setMinimumHeight(34)
+        self.select_all_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.select_all_btn.setMinimumHeight(36)
         self.select_all_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         self.select_all_btn.clicked.connect(self._toggle_all)
-        multi_layout.addWidget(self.select_all_btn)
+        multi_layout.addWidget(self.select_all_btn, 0, Qt.AlignLeft)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setStyleSheet(f"QScrollArea {{ border: 1.5px solid {COLOR_BORDER}; border-radius: 8px; background-color: {COLOR_CARD_BG}; }}")
+        self.scroll.setStyleSheet(
+            f"QScrollArea {{ border: 1.5px solid {COLOR_PRIMARY_DARK}; "
+            f"border-radius: 3px; background-color: {COLOR_CARD_BG}; }}"
+        )
 
         self.list_widget = QListWidget()
-        self.list_widget.setStyleSheet(f"QListWidget {{ border: none; padding: 4px; }}")
+        self.list_widget.setStyleSheet(
+            f"QListWidget {{ border: none; padding: 6px; background-color: {COLOR_CARD_BG}; }}"
+        )
 
         try:
             self.stations = _load_stations()
@@ -220,7 +318,9 @@ class StartQuizDialog(QDialog):
         self.scroll.setWidget(self.list_widget)
         multi_layout.addWidget(self.scroll, 1)
 
-        self.hint = QLabel("Каждому подключенному курсанту будет назначен случайный вариант из выбранных.")
+        self.hint = QLabel(
+            "Каждому подключенному курсанту будет назначен случайный вариант из выбранных."
+        )
         self.hint.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px;")
         self.hint.setWordWrap(True)
         multi_layout.addWidget(self.hint)
@@ -233,19 +333,20 @@ class StartQuizDialog(QDialog):
 
         cancel_btn = QPushButton("Отмена")
         cancel_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        cancel_btn.setMinimumHeight(42)
+        cancel_btn.setMinimumHeight(44)
         cancel_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         cancel_btn.clicked.connect(self.reject)
-        btns.addWidget(cancel_btn)
+        btns.addWidget(cancel_btn, 1)
 
-        ok_btn = QPushButton("Начать контроль →")
+        ok_btn = QPushButton("Начать контроль  →")
         ok_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        ok_btn.setMinimumHeight(42)
+        ok_btn.setMinimumHeight(44)
         ok_btn.setStyleSheet(BTN_PRIMARY_STYLE)
         ok_btn.clicked.connect(self.accept)
-        btns.addWidget(ok_btn)
+        btns.addWidget(ok_btn, 2)
 
         layout.addLayout(btns)
+        root.addLayout(layout)
         self._on_topic_changed()
 
     def _on_topic_changed(self):
@@ -258,44 +359,51 @@ class StartQuizDialog(QDialog):
             self.setFixedSize(*self.SIZE_SMALL)
 
     def _toggle_all(self):
-        any_unchecked = False
-        for i in range(self.list_widget.count()):
-            item = self.list_widget.item(i)
-            if item.checkState() == Qt.Unchecked:
-                any_unchecked = True
-                break
-
+        any_unchecked = any(
+            self.list_widget.item(i).checkState() == Qt.Unchecked
+            for i in range(self.list_widget.count())
+        )
         new_state = Qt.Checked if any_unchecked else Qt.Unchecked
         for i in range(self.list_widget.count()):
-            item = self.list_widget.item(i)
-            item.setCheckState(new_state)
+            self.list_widget.item(i).setCheckState(new_state)
 
     def get_choice(self):
         topic = self.topic_combo.currentData()
         if topic == "multi":
-            selected_ids = []
-            for i in range(self.list_widget.count()):
-                item = self.list_widget.item(i)
-                if item.checkState() == Qt.Checked:
-                    selected_ids.append(item.data(Qt.UserRole))
+            selected_ids = [
+                self.list_widget.item(i).data(Qt.UserRole)
+                for i in range(self.list_widget.count())
+                if self.list_widget.item(i).checkState() == Qt.Checked
+            ]
             return {"topic": topic, "station_ids": selected_ids}
         return {"topic": topic, "station_ids": []}
 
 
 class HistoryDialog(QDialog):
+    """Окно просмотра архива всех попыток курсанта."""
 
     def __init__(self, fio, group_name, history, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"История попыток: {fio}")
-        self.resize(800, 520)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.resize(840, 540)
+        self.setMinimumSize(680, 440)
+        self.setStyleSheet(f"QDialog {{ background-color: {COLOR_BG_MAIN}; }}")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        _add_formula_strip(root, f"ИСТОРИЯ ПОПЫТОК: {fio.upper()}", f"ГРУППА: {group_name}")
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(24, 18, 24, 20)
         layout.setSpacing(14)
 
         header = QLabel(f"Протокол попыток — {fio} (Группа: {group_name})")
-        header.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 18px; font-weight: 700;")
+        header.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 19px; font-weight: 700;"
+        )
         layout.addWidget(header)
 
         table = QTableWidget()
@@ -306,20 +414,40 @@ class HistoryDialog(QDialog):
         table.setRowCount(len(history))
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        table.setAlternatingRowColors(True)
         table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(38)
+
+        hdr = table.horizontalHeader()
+        hdr.setStyleSheet(_DARK_TABLE_HEADER_QSS)
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(2, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        table.setColumnWidth(0, 44)
+        table.setColumnWidth(3, 100)
+        table.setColumnWidth(4, 90)
+        table.setColumnWidth(5, 90)
 
         for i, attempt in enumerate(history):
-            table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
+            idx_item = QTableWidgetItem(str(i + 1))
+            idx_item.setTextAlignment(Qt.AlignCenter)
+            table.setItem(i, 0, idx_item)
+
             table.setItem(i, 1, QTableWidgetItem(attempt.get("finished_at", "")))
             table.setItem(i, 2, QTableWidgetItem(attempt.get("station_name", "")))
-            table.setItem(
-                i, 3,
-                QTableWidgetItem(f"{attempt.get('correct_count', 0)} / {attempt.get('question_count', 0)}")
+
+            pts_item = QTableWidgetItem(
+                f"{attempt.get('correct_count', 0)} / {attempt.get('question_count', 0)}"
             )
+            pts_item.setTextAlignment(Qt.AlignCenter)
+            table.setItem(i, 3, pts_item)
+
             grade = attempt.get("grade", 0)
             grade_item = QTableWidgetItem(str(grade) if grade else "—")
+            grade_item.setTextAlignment(Qt.AlignCenter)
             f = QFont()
             f.setBold(True)
             grade_item.setFont(f)
@@ -327,26 +455,32 @@ class HistoryDialog(QDialog):
             table.setItem(i, 4, grade_item)
 
             duration = attempt.get("duration", 0)
-            table.setItem(i, 5, QTableWidgetItem(_fmt_time(duration)))
+            dur_item = QTableWidgetItem(_fmt_time(duration))
+            dur_item.setTextAlignment(Qt.AlignCenter)
+            table.setItem(i, 5, dur_item)
 
-        layout.addWidget(table)
+        layout.addWidget(table, 1)
 
         close_btn = QPushButton("Закрыть")
-        close_btn.setMinimumHeight(40)
-        close_btn.setMinimumWidth(140)
+        close_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        close_btn.setMinimumHeight(42)
+        close_btn.setMinimumWidth(180)
         close_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         close_btn.clicked.connect(self.accept)
         layout.addWidget(close_btn, 0, Qt.AlignCenter)
 
+        root.addLayout(layout)
+
 
 class ServerWindow(QMainWindow):
+    """Пульт преподавателя для проведения сетевого контроля и мониторинга."""
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Рабочее место преподавателя — Сервер контроля skrss")
-        self.resize(1380, 880)
-        self.setMinimumSize(1050, 650)
-        self.setStyleSheet(f"background-color: {COLOR_BG_MAIN};")
+        self.resize(1360, 860)
+        self.setMinimumSize(1080, 680)
+        self.setStyleSheet(f"QMainWindow {{ background-color: {COLOR_BG_MAIN}; }}")
 
         self.db = Database()
         self.broadcaster = Broadcaster()
@@ -369,46 +503,83 @@ class ServerWindow(QMainWindow):
     def init_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(16)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Верхняя плашка сервера
+        _add_formula_strip(
+            root,
+            "РАБОЧЕЕ МЕСТО ПРЕПОДАВАТЕЛЯ  ·  СЕРВЕР КОНТРОЛЯ СКРСС",
+            f"LAN {self.server_ip}:{self.server_port}",
+        )
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(24, 16, 24, 20)
+        layout.setSpacing(14)
+
+        # Верхняя строка заголовка + телеметрия сети
         top_bar = QHBoxLayout()
+        top_bar.setSpacing(16)
 
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
         title = QLabel("Панель управления аттестацией")
-        title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 22px; font-weight: 800;")
+        title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 24px; font-weight: 700;"
+        )
         title_box.addWidget(title)
 
-        sub = QLabel("Мониторинг подключенных терминалов и проведение контроля в реальном времени")
-        sub.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY}; font-size: 13px;")
+        sub = QLabel("Мониторинг подключённых терминалов и проведение контроля в реальном времени")
+        sub.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px;")
         title_box.addWidget(sub)
         top_bar.addLayout(title_box)
-
         top_bar.addStretch()
 
-        self.ip_pill = QLabel(f"🌐 IP: <b>{self.server_ip}</b> &nbsp;|&nbsp; Порт: <b>{self.server_port}</b> &nbsp;|&nbsp; Broadcast: <b>5001</b>")
-        self.ip_pill.setStyleSheet(f"""
-            background-color: {COLOR_PRIMARY_PALE};
-            color: {COLOR_PRIMARY_DARK};
-            font-size: 13px;
-            padding: 8px 16px;
-            border-radius: 8px;
-            border: 1px solid #B7E4C7;
+        ip_frame = QFrame()
+        ip_frame.setStyleSheet(f"""
+            QFrame {{
+                background-color: {COLOR_CARD_BG};
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
+            }}
         """)
-        top_bar.addWidget(self.ip_pill)
+        ip_lay = QHBoxLayout(ip_frame)
+        ip_lay.setContentsMargins(14, 9, 16, 9)
+        ip_lay.setSpacing(10)
+
+        lan_ico = QLabel()
+        lan_ico.setPixmap(svg_pixmap("lan", color=COLOR_SUCCESS, size=18))
+        lan_ico.setStyleSheet("border: none; background: transparent;")
+        ip_lay.addWidget(lan_ico)
+
+        self.ip_pill = QLabel(
+            f"IP: {self.server_ip}  |  Порт: {self.server_port}  |  UDP: 5001"
+        )
+        self.ip_pill.setStyleSheet(
+            f"font-family: {FONT_MONO}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 12px; font-weight: 700; border: none; background: transparent;"
+        )
+        ip_lay.addWidget(self.ip_pill)
+        top_bar.addWidget(ip_frame, 0, Qt.AlignVCenter)
         layout.addLayout(top_bar)
 
-        # KPI Карточки статистики
+        # KPI карточки статистики
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(14)
 
-        self.kpi_connected = KpiCard("Подключено курсантов", "0", COLOR_CARD_BG, self)
-        self.kpi_in_progress = KpiCard("Сдают сейчас", "0", COLOR_CARD_BG, self)
-        self.kpi_finished = KpiCard("Завершили контроль", "0", COLOR_CARD_BG, self)
-        self.kpi_avg = KpiCard("Средний балл", "—", COLOR_CARD_BG, self)
+        self.kpi_connected = KpiCard(
+            "Подключено курсантов", "0", COLOR_CARD_BG, self, accent_color=COLOR_PRIMARY_DARK
+        )
+        self.kpi_in_progress = KpiCard(
+            "Сдают сейчас", "0", COLOR_CARD_BG, self, accent_color=COLOR_WARNING
+        )
+        self.kpi_finished = KpiCard(
+            "Завершили контроль", "0", COLOR_CARD_BG, self, accent_color=COLOR_SUCCESS
+        )
+        self.kpi_avg = KpiCard(
+            "Средний балл", "—", COLOR_CARD_BG, self, accent_color=COLOR_PRIMARY
+        )
 
         kpi_row.addWidget(self.kpi_connected)
         kpi_row.addWidget(self.kpi_in_progress)
@@ -419,44 +590,53 @@ class ServerWindow(QMainWindow):
         # Панель управления контролем
         ctrl_card = QFrame()
         ctrl_card.setStyleSheet(f"""
-            QFrame {{
+            QFrame#CtrlToolbar {{
                 background-color: {COLOR_CARD_BG};
-                border: 1.5px solid {COLOR_BORDER};
-                border-radius: 10px;
-                padding: 10px 14px;
+                border: 1.5px solid {COLOR_PRIMARY_DARK};
+                border-radius: 3px;
             }}
         """)
+        ctrl_card.setObjectName("CtrlToolbar")
         ctrl_layout = QHBoxLayout(ctrl_card)
-        ctrl_layout.setContentsMargins(0, 0, 0, 0)
+        ctrl_layout.setContentsMargins(14, 10, 14, 10)
         ctrl_layout.setSpacing(12)
 
-        self.start_btn = QPushButton("🚀 Начать контроль...")
+        self.start_btn = QPushButton("Начать контроль...")
+        self.start_btn.setIcon(svg_icon("play", color=COLOR_TEXT_LIGHT, size=15))
+        self.start_btn.setIconSize(QSize(15, 15))
         self.start_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        self.start_btn.setMinimumHeight(44)
-        self.start_btn.setMinimumWidth(200)
+        self.start_btn.setMinimumHeight(42)
+        self.start_btn.setMinimumWidth(210)
         self.start_btn.setStyleSheet(BTN_PRIMARY_STYLE)
         self.start_btn.clicked.connect(self.start_quiz)
         ctrl_layout.addWidget(self.start_btn)
 
-        self.stop_btn = QPushButton("🛑 Остановить контроль")
+        self.stop_btn = QPushButton("Остановить контроль")
+        self.stop_btn.setIcon(svg_icon("stop", color=COLOR_TEXT_LIGHT, size=15))
+        self.stop_btn.setIconSize(QSize(15, 15))
         self.stop_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        self.stop_btn.setMinimumHeight(44)
-        self.stop_btn.setMinimumWidth(200)
+        self.stop_btn.setMinimumHeight(42)
+        self.stop_btn.setMinimumWidth(215)
         self.stop_btn.setEnabled(False)
         self.stop_btn.setStyleSheet(BTN_DANGER_STYLE)
         self.stop_btn.clicked.connect(self.stop_quiz)
         ctrl_layout.addWidget(self.stop_btn)
 
-        self.clear_btn = QPushButton("🧹 Очистить список подключений")
+        self.clear_btn = QPushButton("Очистить подключения")
+        self.clear_btn.setIcon(svg_icon("trash", color=COLOR_PRIMARY_DARK, size=15))
+        self.clear_btn.setIconSize(QSize(15, 15))
         self.clear_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        self.clear_btn.setMinimumHeight(44)
+        self.clear_btn.setMinimumHeight(42)
+        self.clear_btn.setMinimumWidth(215)
         self.clear_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         self.clear_btn.clicked.connect(self.clear_connections)
         ctrl_layout.addWidget(self.clear_btn)
 
         ctrl_layout.addStretch()
 
-        self.quiz_status_badge = QLabel(make_badge_html("Контроль не запущен", "#F1F5F9", COLOR_TEXT_MUTED))
+        self.quiz_status_badge = QLabel(
+            make_badge_html("КОНТРОЛЬ НЕ ЗАПУЩЕН", COLOR_CARD_BG_ALT, COLOR_TEXT_MUTED, COLOR_BORDER)
+        )
         self.quiz_status_badge.setStyleSheet("border: none;")
         ctrl_layout.addWidget(self.quiz_status_badge)
 
@@ -467,76 +647,115 @@ class ServerWindow(QMainWindow):
         filter_row.setSpacing(10)
 
         self.filter_input = QLineEdit()
-        self.filter_input.setPlaceholderText("🔍 Поиск курсанта по ФИО или учебной группе...")
+        self.filter_input.setPlaceholderText("Поиск курсанта по ФИО или учебной группе (например: 132)...")
         self.filter_input.setClearButtonEnabled(True)
-        self.filter_input.setMinimumHeight(38)
+        self.filter_input.addAction(
+            svg_icon("search", color=COLOR_TEXT_MUTED, size=16),
+            QLineEdit.LeadingPosition,
+        )
+        self.filter_input.setMinimumHeight(40)
         self.filter_input.textChanged.connect(self._on_filter_changed)
         filter_row.addWidget(self.filter_input, 1)
 
         reset_filter_btn = QPushButton("Сброс")
         reset_filter_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        reset_filter_btn.setMinimumHeight(38)
-        reset_filter_btn.setMinimumWidth(100)
+        reset_filter_btn.setMinimumHeight(40)
+        reset_filter_btn.setMinimumWidth(110)
         reset_filter_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         reset_filter_btn.clicked.connect(self._reset_filter)
         filter_row.addWidget(reset_filter_btn)
 
         layout.addLayout(filter_row)
 
-        # Разделитель с таблицами: Подключенные и Результаты
+        # Разделитель таблиц
         splitter = QSplitter(Qt.Vertical)
 
-        # Верхняя таблица: Подключенные курсанты
+        # Верхняя таблица: Подключённые курсанты
         connected_widget = QWidget()
         connected_layout = QVBoxLayout(connected_widget)
         connected_layout.setContentsMargins(0, 0, 0, 0)
-        connected_layout.setSpacing(8)
+        connected_layout.setSpacing(6)
 
-        self.connected_title = QLabel("Подключенные терминалы (в ожидании билета): 0")
-        self.connected_title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 15px; font-weight: 700;")
+        self.connected_title = QLabel("Подключённые терминалы (в ожидании билета): 0")
+        self.connected_title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 16px; font-weight: 700;"
+        )
         connected_layout.addWidget(self.connected_title)
 
         self.connected_table = QTableWidget()
         self.connected_table.setColumnCount(4)
         self.connected_table.setHorizontalHeaderLabels([
-            "#", "ФИО курсанта", "Учебная группа", "Время входа"
+            "#", "ФИО КУРСАНТА", "УЧЕБНАЯ ГРУППА", "ВРЕМЯ ВХОДА"
         ])
         self.connected_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.connected_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.connected_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.connected_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.connected_table.setAlternatingRowColors(True)
         self.connected_table.verticalHeader().setVisible(False)
+        self.connected_table.verticalHeader().setDefaultSectionSize(38)
+
+        ch = self.connected_table.horizontalHeader()
+        ch.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        ch.setSectionResizeMode(1, QHeaderView.Stretch)
+        ch.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        ch.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.connected_table.setColumnWidth(0, 48)
+        self.connected_table.setColumnWidth(2, 160)
+        self.connected_table.setColumnWidth(3, 150)
+
         connected_layout.addWidget(self.connected_table)
         splitter.addWidget(connected_widget)
 
-        # Нижняя таблица: Студенты на контроле и их результаты
+        # Нижняя таблица: Протокол контроля
         quiz_widget = QWidget()
         quiz_layout = QVBoxLayout(quiz_widget)
-        quiz_layout.setContentsMargins(0, 0, 0, 0)
-        quiz_layout.setSpacing(8)
+        quiz_layout.setContentsMargins(0, 4, 0, 0)
+        quiz_layout.setSpacing(6)
 
         self.quiz_title = QLabel("Протокол текущего контроля (двойной клик — история попыток)")
-        self.quiz_title.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 15px; font-weight: 700;")
+        self.quiz_title.setStyleSheet(
+            f"font-family: {FONT_DISPLAY}; color: {COLOR_PRIMARY_DARK}; "
+            "font-size: 16px; font-weight: 700;"
+        )
         quiz_layout.addWidget(self.quiz_title)
 
         self.table = QTableWidget()
         self.table.setColumnCount(8)
         self.table.setHorizontalHeaderLabels([
-            "#", "ФИО курсанта", "Группа", "Назначенная станция", "Осталось", "Оценка", "Статус", "Затрачено"
+            "#", "ФИО КУРСАНТА", "ГРУППА", "НАЗНАЧЕННАЯ СТАНЦИЯ",
+            "ОСТАЛОСЬ", "ОЦЕНКА", "СТАТУС", "ЗАТРАЧЕНО"
         ])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.setSortingEnabled(False)
         self.table.doubleClicked.connect(self.on_row_double_clicked)
+
+        qh = self.table.horizontalHeader()
+        qh.setStyleSheet(_DARK_TABLE_HEADER_QSS)
+        qh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(1, QHeaderView.Stretch)
+        qh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(3, QHeaderView.Stretch)
+        qh.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        qh.setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        self.table.setColumnWidth(0, 44)
+        self.table.setColumnWidth(2, 90)
+        self.table.setColumnWidth(4, 105)
+        self.table.setColumnWidth(5, 115)
+        self.table.setColumnWidth(6, 130)
+        self.table.setColumnWidth(7, 110)
+
         quiz_layout.addWidget(self.table)
-
         splitter.addWidget(quiz_widget)
-        splitter.setSizes([260, 480])
+        splitter.setSizes([250, 420])
 
-        layout.addWidget(splitter)
+        layout.addWidget(splitter, 1)
+        root.addLayout(layout)
 
     def _on_filter_changed(self, text):
         self.filter_text = text.strip().lower()
@@ -588,16 +807,18 @@ class ServerWindow(QMainWindow):
         self.start_btn.setEnabled(False)
 
         topic_text = {
-            "multi": f"Случайные ({len(station_ids)} ст.)",
-            "radio": "Радиорелейные",
-            "satellite": "Спутниковые",
-            "all": "Все станции",
-            "photo_all": "📷 Фото (все)",
-            "photo_radio": "📷 Фото (радио)",
-            "photo_satellite": "📷 Фото (спутник)",
-        }.get(topic, topic)
+            "multi": f"СЛУЧАЙНЫЕ ({len(station_ids)} СТ.)",
+            "radio": "РАДИОРЕЛЕЙНЫЕ",
+            "satellite": "СПУТНИКОВЫЕ",
+            "all": "ВСЕ СТАНЦИИ",
+            "photo_all": "ФОТО (ВСЕ)",
+            "photo_radio": "ФОТО (РАДИО)",
+            "photo_satellite": "ФОТО (СПУТНИК)",
+        }.get(topic, str(topic).upper())
 
-        self.quiz_status_badge.setText(make_badge_html(f"Активен: {topic_text}", COLOR_SUCCESS_BG, COLOR_SUCCESS))
+        self.quiz_status_badge.setText(
+            make_badge_html(f"АКТИВЕН: {topic_text}", COLOR_SUCCESS_BG, COLOR_SUCCESS, COLOR_SUCCESS)
+        )
         self.refresh_all()
 
     def stop_quiz(self):
@@ -613,13 +834,15 @@ class ServerWindow(QMainWindow):
         self.db.stop_quiz(active["id"])
         self.stop_btn.setEnabled(False)
         self.start_btn.setEnabled(True)
-        self.quiz_status_badge.setText(make_badge_html("Контроль не запущен", "#F1F5F9", COLOR_TEXT_MUTED))
+        self.quiz_status_badge.setText(
+            make_badge_html("КОНТРОЛЬ НЕ ЗАПУЩЕН", COLOR_CARD_BG_ALT, COLOR_TEXT_MUTED, COLOR_BORDER)
+        )
         self.refresh_all()
 
     def clear_connections(self):
         if QMessageBox.question(
             self, "Очистить список",
-            "Удалить всех подключенных обучающихся из таблицы ожидания?",
+            "Удалить всех подключённых обучающихся из таблицы ожидания?",
             QMessageBox.Yes | QMessageBox.No
         ) != QMessageBox.Yes:
             return
@@ -634,15 +857,28 @@ class ServerWindow(QMainWindow):
         self.db.cleanup_connections(CONNECTION_TIMEOUT)
         students = self.db.get_connected_students()
 
-        self.connected_title.setText(f"Подключенные терминалы (в ожидании билета): {len(students)}")
+        self.connected_title.setText(f"Подключённые терминалы (в ожидании билета): {len(students)}")
         self.kpi_connected.set_value(len(students))
         self.connected_table.setRowCount(len(students))
 
         for i, s in enumerate(students):
-            self.connected_table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
+            idx_item = QTableWidgetItem(str(i + 1))
+            idx_item.setTextAlignment(Qt.AlignCenter)
+            self.connected_table.setItem(i, 0, idx_item)
+
             self.connected_table.setItem(i, 1, QTableWidgetItem(s.get("fio", "")))
-            self.connected_table.setItem(i, 2, QTableWidgetItem(s.get("group_name", "")))
-            self.connected_table.setItem(i, 3, QTableWidgetItem(s.get("connected_at", "")))
+
+            grp_item = QTableWidgetItem(s.get("group_name", ""))
+            grp_item.setTextAlignment(Qt.AlignCenter)
+            grp_item.setForeground(QColor(COLOR_PRIMARY))
+            gf = QFont()
+            gf.setBold(True)
+            grp_item.setFont(gf)
+            self.connected_table.setItem(i, 2, grp_item)
+
+            t_item = QTableWidgetItem(s.get("connected_at", ""))
+            t_item.setTextAlignment(Qt.AlignCenter)
+            self.connected_table.setItem(i, 3, t_item)
 
     def refresh_students(self):
         active = self.db.get_active_quiz()
@@ -676,7 +912,7 @@ class ServerWindow(QMainWindow):
             duration = s.get("duration", 0)
             time_limit = s.get("question_count", 0) * SCORE_PER_QUESTION
 
-            if status == "finished" or status == "interrupted":
+            if status in ("finished", "interrupted"):
                 remaining_text = "—"
                 remaining_sec = None
             else:
@@ -684,12 +920,24 @@ class ServerWindow(QMainWindow):
                 remaining_sec = max(0, time_limit - elapsed)
                 remaining_text = _fmt_time(remaining_sec)
 
-            self.table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
+            idx_item = QTableWidgetItem(str(i + 1))
+            idx_item.setTextAlignment(Qt.AlignCenter)
+            self.table.setItem(i, 0, idx_item)
+
             self.table.setItem(i, 1, QTableWidgetItem(s.get("fio", "")))
-            self.table.setItem(i, 2, QTableWidgetItem(s.get("group_name", "")))
+
+            grp_item = QTableWidgetItem(s.get("group_name", ""))
+            grp_item.setTextAlignment(Qt.AlignCenter)
+            grp_item.setForeground(QColor(COLOR_PRIMARY))
+            gf = QFont()
+            gf.setBold(True)
+            grp_item.setFont(gf)
+            self.table.setItem(i, 2, grp_item)
+
             self.table.setItem(i, 3, QTableWidgetItem(s.get("station_name", "—")))
 
             remaining_item = QTableWidgetItem(remaining_text)
+            remaining_item.setTextAlignment(Qt.AlignCenter)
             f = QFont()
             f.setBold(True)
             remaining_item.setFont(f)
@@ -706,10 +954,11 @@ class ServerWindow(QMainWindow):
                 grade_item.setForeground(QColor(_grade_color(grade)))
             else:
                 grade_item = QTableWidgetItem("—")
+            grade_item.setTextAlignment(Qt.AlignCenter)
             self.table.setItem(i, 5, grade_item)
 
-            # Статус
             status_item = QTableWidgetItem(STATUS_LABELS.get(status, status))
+            status_item.setTextAlignment(Qt.AlignCenter)
             f3 = QFont()
             f3.setBold(True)
             status_item.setFont(f3)
@@ -717,7 +966,9 @@ class ServerWindow(QMainWindow):
             self.table.setItem(i, 6, status_item)
 
             duration_text = "—" if duration <= 0 else _fmt_time(duration)
-            self.table.setItem(i, 7, QTableWidgetItem(duration_text))
+            dur_item = QTableWidgetItem(duration_text)
+            dur_item.setTextAlignment(Qt.AlignCenter)
+            self.table.setItem(i, 7, dur_item)
 
             # Подсветка строки при тревоге по времени
             if status in ("in_progress", "waiting") and remaining_sec is not None:
@@ -732,7 +983,6 @@ class ServerWindow(QMainWindow):
                         if cell:
                             cell.setBackground(QColor(COLOR_WARNING_BG))
 
-        # Обновление KPI
         self.kpi_in_progress.set_value(counter["in_progress"] + counter["waiting"])
         self.kpi_finished.set_value(counter["finished"])
         if total_finished_grades:
