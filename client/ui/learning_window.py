@@ -73,9 +73,16 @@ class ImageViewerDialog(QDialog):
             return
         w = max(400, self.label.width() - 20)
         h = max(300, self.label.height() - 20)
+        if getattr(self, "_last_img_size", None) == (w, h):
+            return
+        self._last_img_size = (w, h)
         self.label.setPixmap(
             self.pixmap.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         )
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.update_image()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -153,6 +160,7 @@ class StationListWidget(QWidget):
         t_layout.setContentsMargins(0, 0, 0, 0)
 
         self.title_label = QLabel("Выберите станцию из списка слева")
+        self.title_label.setWordWrap(True)
         self.title_label.setStyleSheet(f"color: {COLOR_PRIMARY_DARK}; font-size: 20px; font-weight: 700; border: none;")
         t_layout.addWidget(self.title_label)
         t_layout.addStretch()
@@ -284,11 +292,13 @@ class StationListWidget(QWidget):
                 self.update_image()
                 self.zoom_hint.show()
             else:
+                self._last_img_key = None
                 self.image_label.clear()
                 self.image_label.setText(f"(изображение не найдено: {station['image']})")
                 self.image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
                 self.zoom_hint.hide()
         else:
+            self._last_img_key = None
             self.image_label.clear()
             self.image_label.setText("(изображение отсутствует)")
             self.image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
@@ -313,9 +323,10 @@ class StationListWidget(QWidget):
             return
         w = max(200, self.image_label.width() - 16)
         h = max(150, self.image_label.height() - 16)
-        if getattr(self, "_last_img_size", None) == (w, h):
+        cache_key = (self.current_pixmap.cacheKey(), w, h)
+        if getattr(self, "_last_img_key", None) == cache_key:
             return
-        self._last_img_size = (w, h)
+        self._last_img_key = cache_key
         self.image_label.setPixmap(
             self.current_pixmap.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         )

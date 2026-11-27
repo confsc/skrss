@@ -39,5 +39,20 @@ def test_check_answer_choice():
 def test_check_answer_invalid_inputs():
     spec = {"name": "Мощность", "type": "number", "answer": "22", "unit": "Вт", "tolerance": 0}
     assert check_answer(spec, "") is False
+    assert check_answer(spec, "   ", "Вт") is False
     assert check_answer(spec, "abc", "Вт") is False
     assert check_answer(spec, None, "Вт") is False
+
+
+def test_all_station_units_have_multiple_options():
+    import json
+    from scoring import UNIT_OPTIONS
+    stations_path = os.path.join(CLIENT_DIR, "data", "stations.json")
+    with open(stations_path, "r", encoding="utf-8") as f:
+        stations = json.load(f)
+    for st in stations:
+        for sp in st["specs"]:
+            unit = (sp.get("unit") or "").strip()
+            if unit:
+                assert unit in UNIT_OPTIONS, f"Unit {unit!r} missing from UNIT_OPTIONS"
+                assert len(get_unit_options(unit)) >= 2

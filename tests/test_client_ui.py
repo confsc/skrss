@@ -112,3 +112,69 @@ def test_student_form_starts_with_empty_fields(qapp):
     assert dialog.fio_input.text() == ""
     assert dialog.group_input.text() == ""
     assert dialog.ip_input.text() == ""
+    assert dialog.group_input.placeholderText() == "Например: 132"
+
+
+def test_learning_window_updates_photo_on_station_switch(qapp):
+    win = LearningWindow(back_callback=None)
+    win.show()
+    qapp.processEvents()
+    radio_widget = win.tabs.widget(0)
+    assert radio_widget.list_widget.count() >= 2
+
+    pix0 = radio_widget.image_label.pixmap()
+    assert pix0 is not None
+    key0 = pix0.cacheKey()
+
+    radio_widget.list_widget.setCurrentRow(1)
+    qapp.processEvents()
+    pix1 = radio_widget.image_label.pixmap()
+    assert pix1 is not None
+    assert pix1.cacheKey() != key0
+
+
+def test_photo_quiz_dialog_grades_server_answer_key(qapp, monkeypatch):
+    import ui.photo_quiz_dialog as pqd
+
+    captured = {}
+
+    class DummyResultDialog:
+        def __init__(self, station_name, correct, total, percent, errors, is_control=False):
+            captured["correct"] = correct
+            captured["total"] = total
+            captured["percent"] = percent
+            captured["errors"] = errors
+
+        def exec_(self):
+            return 1
+
+    monkeypatch.setattr(pqd, "ResultDialog", DummyResultDialog)
+
+    photo_specs = [
+        {
+            "type": "photo",
+            "question": "Какая это станция?",
+            "image": "images/r419mp02.png",
+            "answer": "Р-419МП-02",
+            "options": ["Р-419МП-02", "Р-430ПС", "Р-416ГМ2", "Р-419МТ"],
+            "weight": 1.0,
+        },
+        {
+            "type": "photo",
+            "question": "Какая это станция?",
+            "image": "images/r430ps.png",
+            "answer": "Р-430ПС",
+            "options": ["Р-419МП-02", "Р-430ПС", "Р-416ГМ2", "Р-419МТ"],
+            "weight": 1.0,
+        },
+    ]
+
+    dialog = pqd.PhotoQuizDialog(photo_specs=photo_specs, time_limit=90)
+    dialog.autofill_correct_answers()
+    dialog.check()
+
+    assert captured["correct"] == 2
+    assert captured["total"] == 2
+    assert captured["percent"] == 100.0
+    assert captured["errors"] == []
+    assert dialog.result_data["grade"] == 5

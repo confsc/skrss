@@ -83,7 +83,7 @@ class StudentFormDialog(QDialog):
         card_layout.addWidget(group_label)
 
         self.group_input = QLineEdit()
-        self.group_input.setPlaceholderText("Например: 21-Б или 302")
+        self.group_input.setPlaceholderText("Например: 132")
         self.group_input.setMinimumHeight(42)
         card_layout.addWidget(self.group_input)
 

@@ -278,14 +278,19 @@ class PhotoQuizDialog(QDialog):
             return
         super().keyPressEvent(event)
 
+    @staticmethod
+    def _extract_answer(photo):
+        """Извлекает эталонный ответ из вопроса фото-контроля."""
+        return (photo.get("answer") or photo.get("correct_answer") or "").strip()
+
     def autofill_correct_answers(self):
         for idx, photo in enumerate(self.photo_specs):
-            correct = photo.get("correct_answer", "")
+            correct = self._extract_answer(photo)
             group = self.photo_groups.get(idx)
             if not group:
                 continue
             for btn in group.buttons():
-                if btn.text().strip().lower() == correct.strip().lower():
+                if btn.text().strip().lower() == correct.lower():
                     btn.setChecked(True)
                     break
 
@@ -402,16 +407,17 @@ class PhotoQuizDialog(QDialog):
             group = self.photo_groups.get(idx)
             selected_btn = group.checkedButton() if group else None
             user_ans = selected_btn.text().strip() if selected_btn else ""
-            correct_ans = photo.get("correct_answer", "").strip()
+            correct_ans = self._extract_answer(photo)
 
-            if user_ans and user_ans.lower() == correct_ans.lower():
+            if user_ans and correct_ans and user_ans.lower() == correct_ans.lower():
                 correct_count += 1
                 if idx in self.photo_result_labels:
                     self.photo_result_labels[idx].setText("✔")
                     self.photo_result_labels[idx].setStyleSheet(f"color: {COLOR_SUCCESS};")
             else:
+                label_hint = photo.get("station_name") or photo.get("question") or "Определение станции"
                 errors.append({
-                    "name": f"Вопрос №{idx + 1} ({photo.get('station_name', 'Станция')})",
+                    "name": f"Вопрос №{idx + 1} ({label_hint})",
                     "user": user_ans if user_ans else "Не выбран",
                     "correct": correct_ans,
                 })
