@@ -408,7 +408,7 @@ class ServerWindow(QMainWindow):
         self.kpi_connected = KpiCard("Подключено курсантов", "0", COLOR_CARD_BG, self)
         self.kpi_in_progress = KpiCard("Сдают сейчас", "0", COLOR_CARD_BG, self)
         self.kpi_finished = KpiCard("Завершили контроль", "0", COLOR_CARD_BG, self)
-        self.kpi_avg = KpiCard("Успеваемость (сдано)", "0%", COLOR_CARD_BG, self)
+        self.kpi_avg = KpiCard("Средний балл", "—", COLOR_CARD_BG, self)
 
         kpi_row.addWidget(self.kpi_connected)
         kpi_row.addWidget(self.kpi_in_progress)
@@ -650,7 +650,7 @@ class ServerWindow(QMainWindow):
             self.table.setRowCount(0)
             self.kpi_in_progress.set_value(0)
             self.kpi_finished.set_value(0)
-            self.kpi_avg.set_value("0%")
+            self.kpi_avg.set_value("—")
             self.stop_btn.setEnabled(False)
             self.start_btn.setEnabled(True)
             return

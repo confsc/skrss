@@ -335,14 +335,11 @@ def create_app():
             return jsonify({"status": "error",
                             "message": "student_id обязателен"}), 400
 
-        cur = db.conn.cursor()
-        cur.execute("SELECT * FROM students WHERE id = ?", (student_id,))
-        row = cur.fetchone()
-        if not row:
+        student = db.get_student_by_id(student_id)
+        if not student:
             return jsonify({"status": "error",
                             "message": "Студент не найден"}), 404
 
-        student = dict(row)
         grade = _calculate_grade(percent)
 
         db.update_student_finish(

@@ -3,6 +3,7 @@ import os
 import sys
 import time
 import json
+import threading
 from datetime import datetime
 
 
@@ -37,11 +38,13 @@ class Database:
 
     def __init__(self, db_path=None):
         self.db_path = db_path or DB_PATH
-        self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(self.db_path, timeout=15.0, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         try:
             self.conn.execute("PRAGMA journal_mode = WAL")
             self.conn.execute("PRAGMA synchronous = NORMAL")
+            self.conn.execute("PRAGMA busy_timeout = 5000")
         except Exception:
             pass
         self._create_tables()
@@ -135,241 +138,267 @@ class Database:
 
     def create_quiz(self, topic, station_id=None, station_name=None,
                     question_count=7, station_ids=None):
-        cur = self.conn.cursor()
-        station_ids_json = json.dumps(station_ids or [], ensure_ascii=False)
-        cur.execute("""
-            INSERT INTO quiz_sessions
-            (topic, station_id, station_name, station_ids,
-             question_count, started_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (
-            topic, station_id, station_name, station_ids_json,
-            question_count,
-            datetime.now().isoformat(timespec="seconds"),
-        ))
-        self.conn.commit()
-        return cur.lastrowid
-
-    def get_active_quiz(self):
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM quiz_sessions
-            WHERE stopped = 0
-            ORDER BY id DESC
-            LIMIT 1
-        """)
-        row = cur.fetchone()
-        if not row:
-            return None
-        data = dict(row)
-        try:
-            data["station_ids"] = json.loads(data.get("station_ids") or "[]")
-        except Exception:
-            data["station_ids"] = []
-        return data
-
-    def stop_quiz(self, quiz_id):
-        cur = self.conn.cursor()
-        cur.execute(
-            "UPDATE quiz_sessions SET stopped = 1 WHERE id = ?",
-            (quiz_id,)
-        )
-        cur.execute("""
-            UPDATE students SET status = 'interrupted'
-            WHERE quiz_id = ? AND status IN ('waiting', 'in_progress')
-        """, (quiz_id,))
-        self.conn.commit()
-
-    # ---------- Студенты ----------
-
-    def add_student(self, quiz_id, fio, group_name):
-        cur = self.conn.cursor()
-        cur.execute("""
-            INSERT INTO students
-            (quiz_id, fio, group_name, status, last_heartbeat)
-            VALUES (?, ?, ?, 'waiting', ?)
-        """, (quiz_id, fio, group_name, time.time()))
-        self.conn.commit()
-        return cur.lastrowid
-
-    def find_student(self, quiz_id, fio, group_name):
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM students
-            WHERE quiz_id = ? AND fio = ? AND group_name = ?
-            ORDER BY id DESC LIMIT 1
-        """, (quiz_id, fio, group_name))
-        row = cur.fetchone()
-        return dict(row) if row else None
-
-    def update_student_start(self, student_id, station_id, station_name, question_count):
-        cur = self.conn.cursor()
-        cur.execute("""
-            UPDATE students
-            SET station_id = ?, station_name = ?, status = 'in_progress',
-                question_count = ?, started_at = ?, last_heartbeat = ?
-            WHERE id = ?
-        """, (
-            station_id, station_name, question_count,
-            datetime.now().isoformat(timespec="seconds"),
-            time.time(), student_id,
-        ))
-        self.conn.commit()
-
-    def update_student_finish(self, student_id, correct_count, score, percent, grade, duration):
-        cur = self.conn.cursor()
-        cur.execute("""
-            UPDATE students
-            SET status = 'finished', correct_count = ?, score = ?,
-                percent = ?, grade = ?, duration = ?, finished_at = ?
-            WHERE id = ?
-        """, (
-            correct_count, score, percent, grade, duration,
-            datetime.now().isoformat(timespec="seconds"),
-            student_id,
-        ))
-        self.conn.commit()
-
-    def update_heartbeat(self, student_id):
-        cur = self.conn.cursor()
-        cur.execute(
-            "UPDATE students SET last_heartbeat = ? WHERE id = ?",
-            (time.time(), student_id)
-        )
-        self.conn.commit()
-
-    def get_all_students(self, quiz_id):
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM students WHERE quiz_id = ?
-            ORDER BY id
-        """, (quiz_id,))
-        return [dict(row) for row in cur.fetchall()]
-
-    def check_timeouts(self, quiz_id, timeout_seconds):
-        now = time.time()
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM students
-            WHERE quiz_id = ? AND status IN ('waiting', 'in_progress')
-        """, (quiz_id,))
-        students = [dict(r) for r in cur.fetchall()]
-
-        for s in students:
-            last = s.get("last_heartbeat") or 0
-            if now - last > timeout_seconds:
-                cur.execute(
-                    "UPDATE students SET status = 'interrupted' WHERE id = ?",
-                    (s["id"],)
-                )
-        self.conn.commit()
-
-    # ---------- Подключённые ----------
-
-    def register_connection(self, fio, group_name, ip=""):
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM connected_students
-            WHERE fio = ? AND group_name = ?
-            ORDER BY id DESC LIMIT 1
-        """, (fio, group_name))
-        row = cur.fetchone()
-
-        now = time.time()
-        if row:
+        with self._lock:
+            cur = self.conn.cursor()
+            station_ids_json = json.dumps(station_ids or [], ensure_ascii=False)
             cur.execute("""
-                UPDATE connected_students
-                SET last_heartbeat = ?, ip = ?
-                WHERE id = ?
-            """, (now, ip, row["id"]))
-            self.conn.commit()
-            return row["id"]
-        else:
-            cur.execute("""
-                INSERT INTO connected_students
-                (fio, group_name, ip, connected_at, last_heartbeat)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO quiz_sessions
+                (topic, station_id, station_name, station_ids,
+                 question_count, started_at)
+                VALUES (?, ?, ?, ?, ?, ?)
             """, (
-                fio, group_name, ip,
+                topic, station_id, station_name, station_ids_json,
+                question_count,
                 datetime.now().isoformat(timespec="seconds"),
-                now,
             ))
             self.conn.commit()
             return cur.lastrowid
 
+    def get_active_quiz(self):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM quiz_sessions
+                WHERE stopped = 0
+                ORDER BY id DESC
+                LIMIT 1
+            """)
+            row = cur.fetchone()
+            if not row:
+                return None
+            data = dict(row)
+            try:
+                data["station_ids"] = json.loads(data.get("station_ids") or "[]")
+            except Exception:
+                data["station_ids"] = []
+            return data
+
+    def stop_quiz(self, quiz_id):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute(
+                "UPDATE quiz_sessions SET stopped = 1 WHERE id = ?",
+                (quiz_id,)
+            )
+            cur.execute("""
+                UPDATE students SET status = 'interrupted'
+                WHERE quiz_id = ? AND status IN ('waiting', 'in_progress')
+            """, (quiz_id,))
+            self.conn.commit()
+
+    # ---------- Студенты ----------
+
+    def add_student(self, quiz_id, fio, group_name):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                INSERT INTO students
+                (quiz_id, fio, group_name, status, last_heartbeat)
+                VALUES (?, ?, ?, 'waiting', ?)
+            """, (quiz_id, fio, group_name, time.time()))
+            self.conn.commit()
+            return cur.lastrowid
+
+    def find_student(self, quiz_id, fio, group_name):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM students
+                WHERE quiz_id = ? AND fio = ? AND group_name = ?
+                ORDER BY id DESC LIMIT 1
+            """, (quiz_id, fio, group_name))
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+    def get_student_by_id(self, student_id):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("SELECT * FROM students WHERE id = ?", (student_id,))
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+    def update_student_start(self, student_id, station_id, station_name, question_count):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                UPDATE students
+                SET station_id = ?, station_name = ?, status = 'in_progress',
+                    question_count = ?, started_at = ?, last_heartbeat = ?
+                WHERE id = ?
+            """, (
+                station_id, station_name, question_count,
+                datetime.now().isoformat(timespec="seconds"),
+                time.time(), student_id,
+            ))
+            self.conn.commit()
+
+    def update_student_finish(self, student_id, correct_count, score, percent, grade, duration):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                UPDATE students
+                SET status = 'finished', correct_count = ?, score = ?,
+                    percent = ?, grade = ?, duration = ?, finished_at = ?
+                WHERE id = ?
+            """, (
+                correct_count, score, percent, grade, duration,
+                datetime.now().isoformat(timespec="seconds"),
+                student_id,
+            ))
+            self.conn.commit()
+
+    def update_heartbeat(self, student_id):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute(
+                "UPDATE students SET last_heartbeat = ? WHERE id = ?",
+                (time.time(), student_id)
+            )
+            self.conn.commit()
+
+    def get_all_students(self, quiz_id):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM students WHERE quiz_id = ?
+                ORDER BY id
+            """, (quiz_id,))
+            return [dict(row) for row in cur.fetchall()]
+
+    def check_timeouts(self, quiz_id, timeout_seconds):
+        with self._lock:
+            now = time.time()
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM students
+                WHERE quiz_id = ? AND status IN ('waiting', 'in_progress')
+            """, (quiz_id,))
+            students = [dict(r) for r in cur.fetchall()]
+
+            for s in students:
+                last = s.get("last_heartbeat") or 0
+                if now - last > timeout_seconds:
+                    cur.execute(
+                        "UPDATE students SET status = 'interrupted' WHERE id = ?",
+                        (s["id"],)
+                    )
+            self.conn.commit()
+
+    # ---------- Подключённые ----------
+
+    def register_connection(self, fio, group_name, ip=""):
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM connected_students
+                WHERE fio = ? AND group_name = ?
+                ORDER BY id DESC LIMIT 1
+            """, (fio, group_name))
+            row = cur.fetchone()
+
+            now = time.time()
+            if row:
+                cur.execute("""
+                    UPDATE connected_students
+                    SET last_heartbeat = ?, ip = ?
+                    WHERE id = ?
+                """, (now, ip, row["id"]))
+                self.conn.commit()
+                return row["id"]
+            else:
+                cur.execute("""
+                    INSERT INTO connected_students
+                    (fio, group_name, ip, connected_at, last_heartbeat)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (
+                    fio, group_name, ip,
+                    datetime.now().isoformat(timespec="seconds"),
+                    now,
+                ))
+                self.conn.commit()
+                return cur.lastrowid
+
     def get_connected_students(self):
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM connected_students
-            ORDER BY id
-        """)
-        return [dict(row) for row in cur.fetchall()]
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM connected_students
+                ORDER BY id
+            """)
+            return [dict(row) for row in cur.fetchall()]
 
     def cleanup_connections(self, timeout_seconds):
-        now = time.time()
-        cur = self.conn.cursor()
-        cur.execute("SELECT * FROM connected_students")
-        rows = [dict(r) for r in cur.fetchall()]
-        for r in rows:
-            last = r.get("last_heartbeat") or 0
-            if now - last > timeout_seconds:
-                cur.execute(
-                    "DELETE FROM connected_students WHERE id = ?",
-                    (r["id"],)
-                )
-        self.conn.commit()
+        with self._lock:
+            now = time.time()
+            cur = self.conn.cursor()
+            cur.execute("SELECT * FROM connected_students")
+            rows = [dict(r) for r in cur.fetchall()]
+            for r in rows:
+                last = r.get("last_heartbeat") or 0
+                if now - last > timeout_seconds:
+                    cur.execute(
+                        "DELETE FROM connected_students WHERE id = ?",
+                        (r["id"],)
+                    )
+            self.conn.commit()
 
     def remove_connection(self, fio, group_name):
-        cur = self.conn.cursor()
-        cur.execute("""
-            DELETE FROM connected_students
-            WHERE fio = ? AND group_name = ?
-        """, (fio, group_name))
-        self.conn.commit()
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                DELETE FROM connected_students
+                WHERE fio = ? AND group_name = ?
+            """, (fio, group_name))
+            self.conn.commit()
 
     def clear_connections(self):
-        cur = self.conn.cursor()
-        cur.execute("DELETE FROM connected_students")
-        self.conn.commit()
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("DELETE FROM connected_students")
+            self.conn.commit()
 
     # ---------- История ----------
 
     def save_attempt(self, fio, group_name, station_id, station_name,
                      score, percent, correct_count, question_count,
                      grade, duration):
-        cur = self.conn.cursor()
-        cur.execute("""
-            INSERT INTO attempts
-            (fio, group_name, station_id, station_name, score, percent,
-              correct_count, question_count, grade, duration, finished_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            fio, group_name, station_id, station_name,
-            score, percent, correct_count, question_count,
-            grade, duration,
-            datetime.now().isoformat(timespec="seconds"),
-        ))
-        self.conn.commit()
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                INSERT INTO attempts
+                (fio, group_name, station_id, station_name, score, percent,
+                 correct_count, question_count, grade, duration, finished_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                fio, group_name, station_id, station_name,
+                score, percent, correct_count, question_count,
+                grade, duration,
+                datetime.now().isoformat(timespec="seconds"),
+            ))
+            self.conn.commit()
 
     def get_student_history(self, fio, group_name):
-        cur = self.conn.cursor()
-        cur.execute("""
-            SELECT * FROM attempts
-            WHERE fio = ? AND group_name = ?
-            ORDER BY id DESC
-        """, (fio, group_name))
-        return [dict(r) for r in cur.fetchall()]
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("""
+                SELECT * FROM attempts
+                WHERE fio = ? AND group_name = ?
+                ORDER BY id DESC
+            """, (fio, group_name))
+            return [dict(r) for r in cur.fetchall()]
 
     def get_all_attempts(self):
-        cur = self.conn.cursor()
-        cur.execute("SELECT * FROM attempts ORDER BY id DESC")
-        return [dict(r) for r in cur.fetchall()]
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("SELECT * FROM attempts ORDER BY id DESC")
+            return [dict(r) for r in cur.fetchall()]
 
     def close(self):
-        try:
-            self.conn.close()
-        except Exception:
-            pass
+        with self._lock:
+            try:
+                self.conn.close()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

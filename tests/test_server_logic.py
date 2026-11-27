@@ -90,3 +90,34 @@ def test_server_api_ping_and_register():
     assert res.status_code == 200
     connected_list = res.get_json().get("students", [])
     assert any(s["fio"] == "Сидоров С.С." for s in connected_list)
+
+
+def test_server_api_photo_quiz_start_and_finish(tmp_path, monkeypatch):
+    import server_api
+    test_db_path = str(tmp_path / "test_photo.db")
+    monkeypatch.setattr(server_api, "Database", lambda: Database(test_db_path))
+
+    app, db = server_api.create_app()
+    client = app.test_client()
+
+    db.create_quiz("photo_radio", question_count=5)
+    res = client.post("/api/start", json={"fio": "Курсант Тест", "group": "132"})
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["mode"] == "photo"
+    assert len(data["photo_specs"]) > 0
+    assert "answer" in data["photo_specs"][0]
+
+    student_id = data["student_id"]
+    assert db.get_student_by_id(student_id)["status"] == "in_progress"
+
+    fin = client.post("/api/finish", json={
+        "student_id": student_id,
+        "correct_count": len(data["photo_specs"]),
+        "score": float(len(data["photo_specs"])),
+        "percent": 100.0,
+        "duration": 30,
+    })
+    assert fin.status_code == 200
+    assert fin.get_json()["grade"] == 5
+    assert db.get_student_by_id(student_id)["status"] == "finished"
