@@ -12,7 +12,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QCursor
 
-from logic.data_loader import load_stations, get_cached_pixmap, get_station_images
+from logic.data_loader import load_stations, reload_stations, get_cached_pixmap, get_station_images
+from logic.scoring import load_settings
 from logic.specs_formatter import build_specs_html
 
 from styles import (
@@ -609,10 +610,11 @@ class StationListWidget(QWidget):
                 f"Правильных ответов: {correct} из {total}"
             )
         else:
+            min_pct = load_settings().get("grade_5", 90)
             QMessageBox.warning(
                 self,
                 "Требуется повторение",
-                f"Для зачёта требуется оценка 5 (не менее 90% правильных ответов).\n\n"
+                f"Для зачёта требуется оценка 5 (не менее {min_pct}% правильных ответов).\n\n"
                 f"Ваш результат: {grade} ({percent:.1f}%)\n"
                 f"Правильных: {correct} из {total}\n\n"
                 f"Повторите характеристики станции и попробуйте снова."
@@ -626,7 +628,7 @@ class LearningWindow(QMainWindow):
         super().__init__()
         self.back_callback = back_callback
         self.studied = set()
-        self._total_stations = len(load_stations())
+        self._total_stations = len(reload_stations())
 
         self.setWindowTitle("Режим обучения — Каталог и ТТХ станций")
         self.resize(1320, 840)
