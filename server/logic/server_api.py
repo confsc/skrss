@@ -9,30 +9,27 @@ from flask import Flask, request, jsonify
 def _setup_paths():
     if hasattr(sys, "_MEIPASS"):
         base = sys._MEIPASS
-        if base not in sys.path:
-            sys.path.insert(0, base)
-        data_path = os.path.join(base, "data")
-        shared = base
+        for candidate in (os.path.join(base, "shared"), base):
+            if os.path.isdir(candidate) and candidate not in sys.path:
+                sys.path.insert(0, candidate)
     else:
         current = os.path.dirname(os.path.abspath(__file__))
         root = os.path.abspath(os.path.join(current, "..", ".."))
         shared = os.path.join(root, "shared")
-        data_path = os.path.join(root, "client", "data")
         if current not in sys.path:
             sys.path.insert(0, current)
         if shared not in sys.path:
             sys.path.insert(0, shared)
 
-    return data_path
 
-
-DATA_PATH = _setup_paths()
+_setup_paths()
 
 from config import (  # noqa: E402
     API_START, API_FINISH, API_HEARTBEAT,
     API_RESULTS, API_STUDENTS, API_PING,
     API_QUIZ_INFO, API_STOP_QUIZ,
     API_REGISTER, API_CONNECTED, API_DISCONNECT,
+    API_SYNC_BUNDLE, API_ADMIN_SYNC,
     STUDENT_TIMEOUT, CONNECTION_TIMEOUT,
     QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS,
     QUIZ_PERCENT, SCORE_PER_QUESTION,
@@ -40,38 +37,59 @@ from config import (  # noqa: E402
     PHOTO_OPTIONS_COUNT,
     PHOTO_QUESTIONS_ALL, PHOTO_QUESTIONS_RADIO, PHOTO_QUESTIONS_SATELLITE,
 )
+from admin_config import (  # noqa: E402
+    resolve_data_dir, resolve_images_dir,
+    load_settings, percent_to_grade,
+    verify_password, load_admin_hash,
+    compute_config_version, build_sync_payload, apply_sync_payload,
+)
 from database import Database  # noqa: E402
+
+DATA_PATH = resolve_data_dir("server")
+IMAGES_PATH = resolve_images_dir("server")
 
 
 _stations_cache = None
+_stations_cache_key = None
 
 
-def _load_stations():
-    global _stations_cache
-    if _stations_cache is not None:
+def invalidate_stations_cache():
+    global _stations_cache, _stations_cache_key
+    _stations_cache = None
+    _stations_cache_key = None
+
+
+def _load_stations(data_dir=None):
+    global _stations_cache, _stations_cache_key
+    target_dir = data_dir or DATA_PATH
+    path = os.path.join(target_dir, "stations.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = None
+    key = (path, mtime)
+    if _stations_cache is not None and _stations_cache_key == key:
         return _stations_cache
-    path = os.path.join(DATA_PATH, "stations.json")
     with open(path, "r", encoding="utf-8") as f:
-        _stations_cache = json.load(f)
-    return _stations_cache
+        data = json.load(f)
+    if data_dir is None:
+        _stations_cache = data
+        _stations_cache_key = key
+    return data
 
 
-def _calculate_question_count(total):
-    calc = round(QUIZ_PERCENT * total)
-    count = max(QUIZ_MIN_QUESTIONS, min(QUIZ_MAX_QUESTIONS, calc))
+def _calculate_question_count(total, settings=None, data_dir=None):
+    s = settings or load_settings(data_dir or DATA_PATH)
+    calc = round(s["quiz_percent"] * total)
+    count = max(s["quiz_min_questions"], min(s["quiz_max_questions"], calc))
     if count > total:
         count = total
     return count
 
 
-def _calculate_grade(percent):
-    if percent >= GRADE_5:
-        return 5
-    if percent >= GRADE_4:
-        return 4
-    if percent >= GRADE_3:
-        return 3
-    return 2
+def _calculate_grade(percent, settings=None, data_dir=None):
+    s = settings or load_settings(data_dir or DATA_PATH)
+    return percent_to_grade(percent, settings=s)
 
 
 def _choose_station_for_quiz(topic, quiz, stations):
@@ -108,9 +126,11 @@ def _get_station_images(station):
     return [img] if img else []
 
 
-def _make_photo_questions(stations, count, category=None):
+def _make_photo_questions(stations, count, category=None, options_count=None):
     if count <= 0:
         return []
+
+    opt_count = options_count if options_count is not None else PHOTO_OPTIONS_COUNT
 
     if category:
         pool = [s for s in stations if s["category"] == category and _get_station_images(s)]
@@ -133,11 +153,11 @@ def _make_photo_questions(stations, count, category=None):
                     and s["id"] != station["id"]
                     and _get_station_images(s)]
 
-        if len(same_cat) < PHOTO_OPTIONS_COUNT - 1:
+        if len(same_cat) < opt_count - 1:
             same_cat = [s for s in stations
                         if s["id"] != station["id"] and _get_station_images(s)]
 
-        wrong_count = PHOTO_OPTIONS_COUNT - 1
+        wrong_count = max(1, opt_count - 1)
         wrong_pool = random.sample(same_cat, min(wrong_count, len(same_cat)))
         wrong_names = [s["name"] for s in wrong_pool]
 
@@ -157,15 +177,22 @@ def _make_photo_questions(stations, count, category=None):
     return result
 
 
-def create_app():
+def create_app(data_dir=None, images_dir=None, db_path=None):
     import logging
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app = Flask(__name__)
-    db = Database()
+    app.config["MAX_CONTENT_LENGTH"] = 256 * 1024 * 1024
+    active_data_dir = data_dir or DATA_PATH
+    active_images_dir = images_dir or IMAGES_PATH
+    db = Database(db_path) if db_path is not None else Database()
 
     @app.route(API_PING, methods=["GET"])
     def ping():
-        return jsonify({"status": "ok", "server": "RRS_TRAINER"})
+        return jsonify({
+            "status": "ok",
+            "server": "RRS_TRAINER",
+            "config_version": compute_config_version(active_data_dir),
+        })
 
     @app.route(API_REGISTER, methods=["POST"])
     def register():
@@ -202,10 +229,12 @@ def create_app():
     @app.route(API_QUIZ_INFO, methods=["GET"])
     def quiz_info():
         quiz = db.get_active_quiz()
+        cfg_ver = compute_config_version(active_data_dir)
         if not quiz:
-            return jsonify({"active": False})
+            return jsonify({"active": False, "config_version": cfg_ver})
         return jsonify({
             "active": True,
+            "config_version": cfg_ver,
             "quiz_id": quiz["id"],
             "topic": quiz["topic"],
             "station_id": quiz["station_id"],
@@ -234,28 +263,34 @@ def create_app():
             return jsonify({"status": "error",
                             "message": "Вы уже сдали"}), 409
 
-        stations = _load_stations()
+        stations = _load_stations(None if data_dir is None else active_data_dir)
+        settings = load_settings(active_data_dir)
         topic = quiz["topic"]
 
         # ============ ФОТО-КОНТРОЛЬ ============
         if _is_photo_topic(topic):
             if topic == "photo_radio":
                 category = "radio"
-                count = PHOTO_QUESTIONS_RADIO
+                count = settings["photo_questions_radio"]
             elif topic == "photo_satellite":
                 category = "satellite"
-                count = PHOTO_QUESTIONS_SATELLITE
+                count = settings["photo_questions_satellite"]
             else:
                 category = None
-                count = PHOTO_QUESTIONS_ALL
+                count = settings["photo_questions_all"]
 
-            photo_specs = _make_photo_questions(stations, count, category)
+            photo_specs = _make_photo_questions(
+                stations,
+                count,
+                category,
+                options_count=settings["photo_options_count"],
+            )
             if not photo_specs:
                 return jsonify({"status": "error",
                                 "message": "Нет фото для контроля"}), 400
 
             total_questions = len(photo_specs)
-            time_limit = total_questions * SCORE_PER_QUESTION
+            time_limit = total_questions * settings["score_per_question"]
 
             if existing and existing["status"] in ("waiting", "in_progress"):
                 student_id = existing["id"]
@@ -286,7 +321,9 @@ def create_app():
                             "message": "Станция не найдена"}), 400
 
         total_specs = len(station["specs"])
-        question_count = _calculate_question_count(total_specs)
+        question_count = _calculate_question_count(
+            total_specs, settings=settings, data_dir=active_data_dir
+        )
 
         all_specs = list(station["specs"])
         key_specs = [s for s in all_specs if s.get("weight", 0.5) == 1.0]
@@ -314,7 +351,7 @@ def create_app():
                 item["tolerance"] = spec["tolerance"]
             prepared_specs.append(item)
 
-        time_limit = question_count * SCORE_PER_QUESTION
+        time_limit = question_count * settings["score_per_question"]
 
         if existing and existing["status"] in ("waiting", "in_progress"):
             student_id = existing["id"]
@@ -356,7 +393,17 @@ def create_app():
             return jsonify({"status": "error",
                             "message": "Студент не найден"}), 404
 
-        grade = _calculate_grade(percent)
+        raw_grade = data.get("grade")
+        grade = None
+        if raw_grade is not None:
+            try:
+                parsed_grade = int(raw_grade)
+                if 2 <= parsed_grade <= 5:
+                    grade = parsed_grade
+            except (TypeError, ValueError):
+                grade = None
+        if grade is None:
+            grade = _calculate_grade(percent, data_dir=active_data_dir)
 
         db.update_student_finish(
             student_id, correct_count, score, percent, grade, duration
@@ -413,6 +460,39 @@ def create_app():
                             "message": "Нет активного контроля"}), 400
         db.stop_quiz(quiz["id"])
         return jsonify({"status": "ok"})
+
+    @app.route(API_SYNC_BUNDLE, methods=["GET"])
+    def sync_bundle():
+        try:
+            bundle = build_sync_payload(
+                data_dir=active_data_dir,
+                images_dir=active_images_dir,
+                include_images=True,
+            )
+            return jsonify({"status": "ok", **bundle})
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 500
+
+    @app.route(API_ADMIN_SYNC, methods=["POST"])
+    def admin_sync_config():
+        data = request.get_json(force=True, silent=True) or {}
+        password = data.get("password") or ""
+        if not verify_password(password, load_admin_hash(active_data_dir)):
+            return jsonify({
+                "status": "error",
+                "message": "Неверный пароль администратора.",
+            }), 403
+        try:
+            result = apply_sync_payload(
+                data,
+                data_dir=active_data_dir,
+                images_dir=active_images_dir,
+                allow_auth_update=True,
+            )
+            invalidate_stations_cache()
+            return jsonify({"status": "ok", **result})
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 400
 
     return app, db
 
