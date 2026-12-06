@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QCursor
 
-from logic.scoring import check_answer, get_key_specs, get_quiz_specs, get_unit_options
+from logic.scoring import check_answer, get_key_specs, get_quiz_specs, get_unit_options, percent_to_grade
 from ui.result_dialog import ResultDialog
 
 from styles import (
@@ -32,13 +32,7 @@ MASTER_KEY = Qt.Key_F1
 
 
 def _percent_to_grade(percent):
-    if percent >= 90:
-        return 5
-    if percent >= 70:
-        return 4
-    if percent >= 50:
-        return 3
-    return 2
+    return percent_to_grade(percent)
 
 
 class QuizDialog(QDialog):
@@ -592,7 +586,7 @@ class QuizDialog(QDialog):
         if self.is_server_mode and self.api_client and self.student_id:
             duration = self.time_limit - max(0, self.remaining)
             self.api_client.finish_quiz(
-                self.student_id, correct_count, total_score, percent, duration
+                self.student_id, correct_count, total_score, percent, duration, grade=grade
             )
 
         dialog = ResultDialog(
