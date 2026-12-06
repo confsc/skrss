@@ -152,10 +152,34 @@ jobs:
 
           pack_zip("pkg_client", "RRSTrainer-Client-Students.zip")
           pack_zip("pkg_server", "RRSTrainer-Server-Teacher.zip")
+          with open("release_notes.txt", "w", encoding="utf-8") as f:
+              f.write(
+                  "Сборка из ветки main: клиент (--onedir) с привилегированным редактором ТТХ/фото/критериев "
+                  "и офлайн-синхронизацией по ЛВС + сервер преподавателя."
+              )
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RRSTrainer-Release-Packages-${{ github.run_number }}
+          path: |
+            RRSTrainer-Client-Students.zip
+            RRSTrainer-Server-Teacher.zip
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: python
         run: |
-          $tag = "v1.1.${{ github.run_number }}"
-          gh release create $tag RRSTrainer-Client-Students.zip RRSTrainer-Server-Teacher.zip --title "RRSTrainer v1.1 (Build ${{ github.run_number }})" --notes "Сборка из ветки main: клиент (--onedir) с привилегированным редактором ТТХ/фото/критериев и офлайн-синхронизацией по ЛВС + сервер преподавателя."
+          import subprocess
+          tag = "v1.1.${{ github.run_number }}"
+          title = "RRSTrainer v1.1 (Build ${{ github.run_number }})"
+          cmd = [
+              "gh", "release", "create", tag,
+              "RRSTrainer-Client-Students.zip",
+              "RRSTrainer-Server-Teacher.zip",
+              "--repo", "${{ github.repository }}",
+              "--target", "${{ github.sha }}",
+              "--title", title,
+              "--notes-file", "release_notes.txt",
+          ]
+          subprocess.run(cmd, check=True)
