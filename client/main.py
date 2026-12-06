@@ -21,8 +21,10 @@ from logic.single_instance import check_single_instance
 from styles import GLOBAL_APP_STYLE
 
 if False:
-    # PyInstaller static analysis hooks (ensures all dynamic imports are packaged in onefile EXE)
+    # PyInstaller static analysis hooks (ensures all dynamic imports are packaged in EXE)
     import PyQt5.QtSvg  # noqa: F401
+    import admin_config  # noqa: F401
+    import config  # noqa: F401
     import kb_theme  # noqa: F401
     import requests  # noqa: F401
     import ui.learning_window  # noqa: F401
@@ -32,7 +34,11 @@ if False:
     import ui.quiz_dialog  # noqa: F401
     import ui.photo_quiz_dialog  # noqa: F401
     import ui.result_dialog  # noqa: F401
+    import ui.admin_auth_dialog  # noqa: F401
+    import ui.admin_editor_dialog  # noqa: F401
     import logic.network  # noqa: F401
+    import logic.data_loader  # noqa: F401
+    import logic.scoring  # noqa: F401
 
 
 def resource_path(relative_path):

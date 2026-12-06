@@ -17,6 +17,8 @@ API_STOP_QUIZ = "/api/stop_quiz"
 API_REGISTER = "/api/register"
 API_CONNECTED = "/api/connected"
 API_DISCONNECT = "/api/disconnect"
+API_SYNC_BUNDLE = "/api/sync/bundle"
+API_ADMIN_SYNC = "/api/admin/sync_config"
 
 DB_FILENAME = "results.db"
 
