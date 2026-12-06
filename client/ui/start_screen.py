@@ -6,10 +6,10 @@ from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QSizePolicy, QMessageBox, QFrame
 )
-from PyQt5.QtCore import Qt, pyqtSignal, QRectF
+from PyQt5.QtCore import Qt, pyqtSignal, QRectF, QSize
 from PyQt5.QtGui import QCursor, QPainter, QPainterPath
 
-from logic.data_loader import load_stations, get_cached_pixmap
+from logic.data_loader import load_stations, reload_stations, get_cached_pixmap
 from styles import (
     COLOR_PRIMARY, COLOR_PRIMARY_DARK, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_PALE,
     COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT, COLOR_BORDER,
@@ -17,7 +17,7 @@ from styles import (
     COLOR_SUCCESS, COLOR_SUCCESS_BG,
     FONT_DISPLAY, FONT_MONO,
     BTN_PRIMARY_STYLE, BTN_SECONDARY_STYLE,
-    svg_pixmap, make_svg_badge
+    svg_icon, svg_pixmap, make_svg_badge
 )
 
 
@@ -222,6 +222,35 @@ class StartScreen(QMainWindow):
             f"color: {COLOR_SUCCESS}; border: none;"
         )
         strip_lay.addWidget(client_tag)
+
+        self.admin_lock_btn = QPushButton()
+        self.admin_lock_btn.setObjectName("AdminLockBtn")
+        self.admin_lock_btn.setToolTip("Привилегированный режим настройки")
+        self.admin_lock_btn.setIcon(svg_icon("lock", color=COLOR_TEXT_MUTED, size=15))
+        self.admin_lock_btn.setIconSize(QSize(15, 15))
+        self.admin_lock_btn.setFixedSize(28, 26)
+        self.admin_lock_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.admin_lock_btn.setStyleSheet(
+            f"""
+            QPushButton#AdminLockBtn {{
+                background-color: transparent;
+                border: 1px solid transparent;
+                border-radius: 3px;
+                padding: 2px;
+                min-height: 0px;
+            }}
+            QPushButton#AdminLockBtn:hover {{
+                background-color: {COLOR_CARD_BG};
+                border: 1px solid {COLOR_BORDER};
+            }}
+            QPushButton#AdminLockBtn:pressed {{
+                background-color: {COLOR_CARD_BG_ALT};
+                border: 1px solid {COLOR_PRIMARY_DARK};
+            }}
+            """
+        )
+        self.admin_lock_btn.clicked.connect(self.open_admin_editor)
+        strip_lay.addWidget(self.admin_lock_btn)
         outer.addWidget(top_strip)
 
         # Основной контент
@@ -292,13 +321,13 @@ class StartScreen(QMainWindow):
             f"font-family: {FONT_MONO}; font-size: 10px; font-weight: 700; "
             f"color: {COLOR_TEXT_MUTED}; border: none;"
         )
-        stat_db_v = QLabel(f"{self._total_stations} ({self._radio_count} РРС / {self._sat_count} ССС)")
-        stat_db_v.setStyleSheet(
+        self._db_value_label = QLabel(f"{self._total_stations} ({self._radio_count} РРС / {self._sat_count} ССС)")
+        self._db_value_label.setStyleSheet(
             f"font-family: {FONT_DISPLAY}; font-size: 15px; font-weight: 700; "
             f"color: {COLOR_PRIMARY_DARK}; border: none;"
         )
         stat_db_lay.addWidget(stat_db_k)
-        stat_db_lay.addWidget(stat_db_v)
+        stat_db_lay.addWidget(self._db_value_label)
         stats_row.addWidget(stat_db)
 
         stat_prog = QFrame()
@@ -377,16 +406,68 @@ class StartScreen(QMainWindow):
         content.addLayout(cards_layout, 2)
         outer.addLayout(content)
 
+    def _refresh_station_stats(self):
+        stations = load_stations()
+        self._total_stations = len(stations)
+        self._radio_count = sum(1 for s in stations if s.get("category") == "radio")
+        self._sat_count = sum(1 for s in stations if s.get("category") == "satellite")
+        self._db_value_label.setText(
+            f"{self._total_stations} ({self._radio_count} РРС / {self._sat_count} ССС)"
+        )
+        self._refresh_session_progress()
+
     def _refresh_session_progress(self):
         studied = 0
         if self.learning_window is not None:
-            studied = len(getattr(self.learning_window, "studied", set()))
+            valid_ids = {s.get("id") for s in load_stations()}
+            studied = len(getattr(self.learning_window, "studied", set()) & valid_ids)
         pct = int(round((studied / self._total_stations) * 100)) if self._total_stations else 0
         self._progress_value_label.setText(f"{studied} ИЗ {self._total_stations} ({pct}%)")
 
+    def open_admin_editor(self):
+        from ui.admin_auth_dialog import AdminAuthDialog
+        from ui.admin_editor_dialog import AdminEditorDialog
+
+        auth = AdminAuthDialog(self)
+        if auth.exec_() != AdminAuthDialog.Accepted:
+            return
+        editor = AdminEditorDialog(self, verified_password=auth.get_verified_password())
+        editor.exec_()
+        reload_stations()
+        self._refresh_station_stats()
+
+    def _sync_config_from_server(self):
+        if not self.api_client:
+            return
+        try:
+            from admin_config import (
+                apply_sync_payload,
+                compute_config_version,
+                resolve_data_dir,
+                resolve_images_dir,
+            )
+
+            info = self.api_client.quiz_info()
+            server_ver = (info or {}).get("config_version")
+            local_ver = compute_config_version()
+            if server_ver and server_ver == local_ver:
+                return
+            bundle = self.api_client.get_sync_bundle()
+            if bundle and bundle.get("stations"):
+                apply_sync_payload(
+                    bundle,
+                    data_dir=resolve_data_dir("client"),
+                    images_dir=resolve_images_dir("client"),
+                    allow_auth_update=False,
+                )
+                reload_stations()
+                self._refresh_station_stats()
+        except Exception as exc:
+            print(f"[SYNC] Ошибка автосинхронизации: {exc}")
+
     def showEvent(self, event):
         super().showEvent(event)
-        self._refresh_session_progress()
+        self._refresh_station_stats()
         self.api_client = None
         self.fio = ""
         self.group_name = ""
@@ -455,6 +536,8 @@ class StartScreen(QMainWindow):
                 f"Сервер найден по адресу {ip}:{port}, но не отвечает."
             )
             return
+
+        self._sync_config_from_server()
 
         waiting = WaitingDialog(self.api_client, self.fio, self.group_name, self)
         result = waiting.exec_()
