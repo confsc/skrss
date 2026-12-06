@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QCursor
 
+from logic.scoring import load_settings
 from ui.quiz_dialog import QuizDialog
 from ui.photo_quiz_dialog import PhotoQuizDialog
 
@@ -179,7 +180,12 @@ class QuizWindow(QMainWindow):
         )
         sc_lay.addWidget(sc_hdr)
 
-        sc_vals = QLabel("5 (≥ 90%)   ·   4 (≥ 70%)   ·   3 (≥ 50%)")
+        settings = load_settings()
+        sc_vals = QLabel(
+            f"5 (≥ {settings['grade_5']}%)   ·   "
+            f"4 (≥ {settings['grade_4']}%)   ·   "
+            f"3 (≥ {settings['grade_3']}%)"
+        )
         sc_vals.setAlignment(Qt.AlignCenter)
         sc_vals.setStyleSheet(
             f"font-family: {FONT_MONO}; color: {COLOR_PRIMARY_DARK}; "

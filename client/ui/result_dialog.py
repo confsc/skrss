@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QCursor
 
+from logic.scoring import percent_to_grade
 from styles import (
     COLOR_PRIMARY, COLOR_PRIMARY_DARK,
     COLOR_BG_MAIN, COLOR_CHROME, COLOR_CARD_BG, COLOR_CARD_BG_ALT, COLOR_BORDER,
@@ -21,11 +22,12 @@ from styles import (
 
 
 def _percent_to_grade(percent):
-    if percent >= 90:
+    grade = percent_to_grade(percent)
+    if grade == 5:
         return 5, "ОТЛИЧНО", COLOR_SUCCESS, COLOR_SUCCESS_BG
-    if percent >= 70:
+    if grade == 4:
         return 4, "ХОРОШО", COLOR_SUCCESS, COLOR_SUCCESS_BG
-    if percent >= 50:
+    if grade == 3:
         return 3, "УДОВЛЕТВОРИТЕЛЬНО", COLOR_WARNING, COLOR_WARNING_BG
     return 2, "НЕ ЗАЧТЕНО", COLOR_DANGER, COLOR_DANGER_BG
 
