@@ -483,6 +483,7 @@ class ServerWindow(QMainWindow):
         self.setStyleSheet(f"QMainWindow {{ background-color: {COLOR_BG_MAIN}; }}")
 
         self.db = Database()
+        self.db.stop_all_active_quizzes()
         self.broadcaster = Broadcaster()
         self.broadcaster.start()
 
@@ -769,8 +770,17 @@ class ServerWindow(QMainWindow):
     def start_quiz(self):
         active = self.db.get_active_quiz()
         if active:
-            QMessageBox.warning(self, "Внимание", "Контроль уже идёт. Сначала остановите текущую сессию.")
-            return
+            ans = QMessageBox.question(
+                self, "Внимание",
+                "Обнаружена незавершённая сессия контроля.\n\n"
+                "Остановить её и начать новый контроль?",
+                QMessageBox.Yes | QMessageBox.No
+            )
+            if ans != QMessageBox.Yes:
+                self.stop_btn.setEnabled(True)
+                self.start_btn.setEnabled(False)
+                return
+            self.db.stop_all_active_quizzes()
 
         dialog = StartQuizDialog(self)
         if dialog.exec_() != QDialog.Accepted:
@@ -889,7 +899,15 @@ class ServerWindow(QMainWindow):
             self.kpi_avg.set_value("—")
             self.stop_btn.setEnabled(False)
             self.start_btn.setEnabled(True)
+            self.quiz_status_badge.setText(
+                make_badge_html("КОНТРОЛЬ НЕ ЗАПУЩЕН", COLOR_CARD_BG_ALT, COLOR_TEXT_MUTED, COLOR_BORDER)
+            )
             return
+
+        if not self.stop_btn.isEnabled():
+            self.stop_btn.setEnabled(True)
+        if self.start_btn.isEnabled():
+            self.start_btn.setEnabled(False)
 
         self.db.check_timeouts(active["id"], STUDENT_TIMEOUT)
         students = self.db.get_all_students(active["id"])
@@ -1022,6 +1040,10 @@ class ServerWindow(QMainWindow):
     def closeEvent(self, event):
         try:
             self.broadcaster.stop()
+        except Exception:
+            pass
+        try:
+            self.db.stop_all_active_quizzes()
         except Exception:
             pass
         try:

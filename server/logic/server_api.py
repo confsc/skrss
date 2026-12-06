@@ -100,14 +100,22 @@ def _is_photo_topic(topic):
     return topic in ("photo_all", "photo_radio", "photo_satellite")
 
 
+def _get_station_images(station):
+    imgs = station.get("images")
+    if isinstance(imgs, list) and imgs:
+        return [p for p in imgs if p]
+    img = station.get("image")
+    return [img] if img else []
+
+
 def _make_photo_questions(stations, count, category=None):
     if count <= 0:
         return []
 
     if category:
-        pool = [s for s in stations if s["category"] == category and s.get("image")]
+        pool = [s for s in stations if s["category"] == category and _get_station_images(s)]
     else:
-        pool = [s for s in stations if s.get("image")]
+        pool = [s for s in stations if _get_station_images(s)]
 
     if len(pool) < 2:
         return []
@@ -118,15 +126,16 @@ def _make_photo_questions(stations, count, category=None):
     result = []
     for station in selected:
         correct_name = station["name"]
+        st_images = _get_station_images(station)
 
         same_cat = [s for s in stations
                     if s["category"] == station["category"]
                     and s["id"] != station["id"]
-                    and s.get("image")]
+                    and _get_station_images(s)]
 
         if len(same_cat) < PHOTO_OPTIONS_COUNT - 1:
             same_cat = [s for s in stations
-                        if s["id"] != station["id"] and s.get("image")]
+                        if s["id"] != station["id"] and _get_station_images(s)]
 
         wrong_count = PHOTO_OPTIONS_COUNT - 1
         wrong_pool = random.sample(same_cat, min(wrong_count, len(same_cat)))
@@ -138,7 +147,8 @@ def _make_photo_questions(stations, count, category=None):
         result.append({
             "type": "photo",
             "question": "Какая это станция?",
-            "image": station["image"],
+            "image": st_images[0],
+            "images": st_images,
             "answer": correct_name,
             "options": options,
             "weight": 1.0,
@@ -278,9 +288,15 @@ def create_app():
         total_specs = len(station["specs"])
         question_count = _calculate_question_count(total_specs)
 
-        specs_pool = list(station["specs"])
-        random.shuffle(specs_pool)
-        selected_specs = specs_pool[:question_count]
+        all_specs = list(station["specs"])
+        key_specs = [s for s in all_specs if s.get("weight", 0.5) == 1.0]
+        if len(key_specs) >= question_count:
+            selected_specs = random.sample(key_specs, question_count)
+        else:
+            remaining_pool = [s for s in all_specs if s not in key_specs]
+            need = min(question_count - len(key_specs), len(remaining_pool))
+            selected_specs = list(key_specs) + (random.sample(remaining_pool, need) if need > 0 else [])
+        random.shuffle(selected_specs)
 
         prepared_specs = []
         for spec in selected_specs:

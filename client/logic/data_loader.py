@@ -29,6 +29,17 @@ def get_cached_pixmap(relative_path):
     return _pixmaps_cache[relative_path]
 
 
+def get_station_images(station):
+    """Возвращает список относительных путей ко всем изображениям станции."""
+    if not station:
+        return []
+    imgs = station.get("images")
+    if isinstance(imgs, list) and imgs:
+        return [p for p in imgs if p]
+    img = station.get("image")
+    return [img] if img else []
+
+
 def load_stations():
     """Загружает список станций из JSON. Результат кэшируется."""
     global _stations_cache

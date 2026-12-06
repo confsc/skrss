@@ -293,7 +293,6 @@ class QuizDialog(QDialog):
                 widget.setMinimumHeight(38)
                 self.inputs[spec["name"]] = widget
                 grid.addWidget(widget, row_idx, 1)
-                grid.addWidget(self._make_empty_unit(UNIT_MIN), row_idx, 2)
             else:
                 widget = QLineEdit()
                 widget.setPlaceholderText("Введите ответ...")
@@ -301,22 +300,22 @@ class QuizDialog(QDialog):
                 self.inputs[spec["name"]] = widget
                 grid.addWidget(widget, row_idx, 1)
 
-                unit_text = (spec.get("unit") or "").strip()
-                if unit_text:
-                    unit_options = get_unit_options(unit_text)
-                    if unit_options:
-                        unit_widget = QComboBox()
-                        unit_widget.addItem("")
-                        for opt in unit_options:
-                            unit_widget.addItem(opt)
-                        unit_widget.setMinimumWidth(UNIT_MIN)
-                        unit_widget.setMinimumHeight(38)
-                        self.unit_inputs[spec["name"]] = unit_widget
-                        grid.addWidget(unit_widget, row_idx, 2)
-                    else:
-                        grid.addWidget(self._make_empty_unit(UNIT_MIN), row_idx, 2)
+            unit_text = (spec.get("unit") or "").strip()
+            if unit_text:
+                unit_options = get_unit_options(unit_text)
+                if unit_options:
+                    unit_widget = QComboBox()
+                    unit_widget.addItem("")
+                    for opt in unit_options:
+                        unit_widget.addItem(opt)
+                    unit_widget.setMinimumWidth(UNIT_MIN)
+                    unit_widget.setMinimumHeight(38)
+                    self.unit_inputs[spec["name"]] = unit_widget
+                    grid.addWidget(unit_widget, row_idx, 2)
                 else:
                     grid.addWidget(self._make_empty_unit(UNIT_MIN), row_idx, 2)
+            else:
+                grid.addWidget(self._make_empty_unit(UNIT_MIN), row_idx, 2)
 
             result_lbl = QLabel("•")
             result_lbl.setFixedSize(RESULT_MIN - 6, 34)
@@ -434,12 +433,12 @@ class QuizDialog(QDialog):
             else:
                 widget.setText(answer)
 
-                if spec["name"] in self.unit_inputs:
-                    unit_widget = self.unit_inputs[spec["name"]]
-                    correct_unit = (spec.get("unit") or "").strip()
-                    idx = unit_widget.findText(correct_unit)
-                    if idx >= 0:
-                        unit_widget.setCurrentIndex(idx)
+            if spec["name"] in self.unit_inputs:
+                unit_widget = self.unit_inputs[spec["name"]]
+                correct_unit = (spec.get("unit") or "").strip()
+                idx = unit_widget.findText(correct_unit)
+                if idx >= 0:
+                    unit_widget.setCurrentIndex(idx)
 
     def send_heartbeat(self):
         if self.api_client:
@@ -540,13 +539,13 @@ class QuizDialog(QDialog):
 
             if isinstance(widget, QComboBox):
                 user_answer = widget.currentText()
-                user_unit = None
             else:
                 user_answer = widget.text().strip()
-                if spec["name"] in self.unit_inputs:
-                    user_unit = self.unit_inputs[spec["name"]].currentText()
-                else:
-                    user_unit = None
+
+            if spec["name"] in self.unit_inputs:
+                user_unit = self.unit_inputs[spec["name"]].currentText()
+            else:
+                user_unit = None
 
             res_lbl = self.result_labels[spec["name"]]
             if check_answer(spec, user_answer, user_unit):

@@ -186,6 +186,23 @@ class Database:
             """, (quiz_id,))
             self.conn.commit()
 
+    def stop_all_active_quizzes(self):
+        """Останавливает все незавершённые сессии контроля (при запуске или закрытии сервера)."""
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("SELECT id FROM quiz_sessions WHERE stopped = 0")
+            active_ids = [row["id"] for row in cur.fetchall()]
+            if not active_ids:
+                return 0
+            cur.execute("UPDATE quiz_sessions SET stopped = 1 WHERE stopped = 0")
+            cur.execute("""
+                UPDATE students SET status = 'interrupted'
+                WHERE status IN ('waiting', 'in_progress')
+                  AND quiz_id IN (SELECT id FROM quiz_sessions WHERE stopped = 1)
+            """)
+            self.conn.commit()
+            return len(active_ids)
+
     # ---------- Студенты ----------
 
     def add_student(self, quiz_id, fio, group_name):

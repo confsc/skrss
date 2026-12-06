@@ -59,17 +59,17 @@ def check_answer(spec, user_answer, user_unit=None):
     if not user_answer or not str(user_answer).strip():
         return False
 
-    if spec.get("type") == "choice":
-        user = user_answer.strip()
-        correct = spec["answer"].strip()
-        return user.lower() == correct.lower()
-
     correct_unit = (spec.get("unit") or "").strip()
     if correct_unit:
         if not user_unit:
             return False
         if user_unit.strip().lower() != correct_unit.lower():
             return False
+
+    if spec.get("type") == "choice":
+        user = user_answer.strip()
+        correct = spec["answer"].strip()
+        return user.lower() == correct.lower()
 
     user = user_answer.strip().replace(",", ".").replace(" ", "")
     correct = spec["answer"].strip().replace(",", ".").replace(" ", "")

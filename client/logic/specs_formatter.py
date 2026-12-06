@@ -3,6 +3,8 @@
 в стиле «Инженерное КБ» (совместимо с движком QTextBrowser Qt5).
 """
 
+import html as _html
+
 try:
     from styles import (
         COLOR_PRIMARY,
@@ -40,8 +42,9 @@ def build_specs_html(station):
     rows_html = []
     for idx, spec in enumerate(specs):
         unit = (spec.get("unit") or "").strip()
-        name = f"{spec['name']}, {unit}" if unit else spec["name"]
-        answer = spec["answer"]
+        raw_name = f"{spec['name']}, {unit}" if unit else spec["name"]
+        name = _html.escape(str(raw_name))
+        answer = _html.escape(str(spec.get("answer") or "—"))
         row_bg = COLOR_CARD_BG_ALT if idx % 2 == 0 else COLOR_CARD_BG
         rows_html.append(
             f"<tr style='background-color: {row_bg};'>"

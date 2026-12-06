@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QCursor
 
-from logic.data_loader import load_stations, get_cached_pixmap
+from logic.data_loader import load_stations, get_cached_pixmap, get_station_images
 from logic.specs_formatter import build_specs_html
 
 from styles import (
@@ -29,9 +29,17 @@ from styles import (
 class ImageViewerDialog(QDialog):
     """Полноразмерный модальный просмотр фото станции на контрастной белой подложке."""
 
-    def __init__(self, pixmap, title_text, parent=None):
+    def __init__(self, pixmaps, title_text, parent=None, start_index=0):
         super().__init__(parent)
+        if isinstance(pixmaps, list):
+            self.pixmaps = [p for p in pixmaps if p and not p.isNull()]
+        else:
+            self.pixmaps = [pixmaps] if pixmaps and not pixmaps.isNull() else []
+        self.current_idx = max(0, min(start_index, len(self.pixmaps) - 1)) if self.pixmaps else 0
+        self.pixmap = self.pixmaps[self.current_idx] if self.pixmaps else None
+
         self.setWindowTitle(f"Просмотр: {title_text}")
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
         self.resize(980, 720)
         self.setMinimumSize(680, 500)
         self.setStyleSheet(f"QDialog {{ background-color: {COLOR_BG_MAIN}; }}")
@@ -100,20 +108,75 @@ class ImageViewerDialog(QDialog):
         self.label.setAlignment(Qt.AlignCenter)
         self.label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.label.setStyleSheet("border: none; background: transparent;")
-        self.pixmap = pixmap
+        self.label.setToolTip("Двойной клик — развернуть во весь экран / в окно")
+        self.label.mouseDoubleClickEvent = lambda e: self.toggle_fullscreen()
 
         frame_layout.addWidget(self.label)
         body.addWidget(img_frame, 1)
 
+        nav_row = QHBoxLayout()
+        nav_row.setSpacing(12)
+        nav_row.addStretch()
+
+        self.prev_btn = QPushButton("◀  Предыдущее")
+        self.prev_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.prev_btn.setMinimumHeight(42)
+        self.prev_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+        self.prev_btn.clicked.connect(lambda: self.step_image(-1))
+        nav_row.addWidget(self.prev_btn)
+
+        self.counter_lbl = QLabel("")
+        self.counter_lbl.setAlignment(Qt.AlignCenter)
+        self.counter_lbl.setMinimumWidth(80)
+        self.counter_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; font-size: 13px; font-weight: 700; color: {COLOR_PRIMARY_DARK};"
+        )
+        nav_row.addWidget(self.counter_lbl)
+
+        self.next_btn = QPushButton("Следующее  ▶")
+        self.next_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.next_btn.setMinimumHeight(42)
+        self.next_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+        self.next_btn.clicked.connect(lambda: self.step_image(1))
+        nav_row.addWidget(self.next_btn)
+
+        self.fullscreen_btn = QPushButton("⛶  Во весь экран")
+        self.fullscreen_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.fullscreen_btn.setMinimumHeight(42)
+        self.fullscreen_btn.setMinimumWidth(160)
+        self.fullscreen_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+        self.fullscreen_btn.clicked.connect(self.toggle_fullscreen)
+        nav_row.addWidget(self.fullscreen_btn)
+
         close_btn = QPushButton("Закрыть просмотр")
         close_btn.setCursor(QCursor(Qt.PointingHandCursor))
         close_btn.setMinimumHeight(42)
-        close_btn.setMinimumWidth(190)
+        close_btn.setMinimumWidth(170)
         close_btn.setStyleSheet(BTN_SECONDARY_STYLE)
         close_btn.clicked.connect(self.close)
-        body.addWidget(close_btn, 0, Qt.AlignCenter)
+        nav_row.addWidget(close_btn)
+        nav_row.addStretch()
 
+        body.addLayout(nav_row)
         root.addLayout(body)
+        self._sync_nav()
+        self.update_image()
+
+    def _sync_nav(self):
+        multi = len(self.pixmaps) > 1
+        self.prev_btn.setVisible(multi)
+        self.next_btn.setVisible(multi)
+        self.counter_lbl.setVisible(multi)
+        if multi:
+            self.counter_lbl.setText(f"{self.current_idx + 1} / {len(self.pixmaps)}")
+
+    def step_image(self, delta):
+        if len(self.pixmaps) <= 1:
+            return
+        self.current_idx = (self.current_idx + delta) % len(self.pixmaps)
+        self.pixmap = self.pixmaps[self.current_idx]
+        self._last_img_size = None
+        self._sync_nav()
         self.update_image()
 
     def update_image(self):
@@ -136,6 +199,30 @@ class ImageViewerDialog(QDialog):
         super().resizeEvent(event)
         self.update_image()
 
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+            self.fullscreen_btn.setText("⛶  Во весь экран")
+        else:
+            self.showFullScreen()
+            self.fullscreen_btn.setText("🗗  В окно")
+        self._last_img_size = None
+        self.update_image()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            if self.isFullScreen():
+                self.showNormal()
+                self.fullscreen_btn.setText("⛶  Во весь экран")
+                return
+        elif event.key() in (Qt.Key_Left, Qt.Key_A):
+            self.step_image(-1)
+            return
+        elif event.key() in (Qt.Key_Right, Qt.Key_D):
+            self.step_image(1)
+            return
+        super().keyPressEvent(event)
+
 
 class StationListWidget(QWidget):
     """Вкладка категории станций: левый каталог с поиском и правая карточка ТТХ."""
@@ -149,6 +236,8 @@ class StationListWidget(QWidget):
         self.studied = parent_window.studied
         self.current_station = None
         self.current_pixmap = None
+        self.current_pixmaps = []
+        self.current_img_idx = 0
 
         self._icon_done = svg_icon("check", color=COLOR_SUCCESS, size=15)
         self._icon_todo = svg_icon("circle", color=COLOR_BORDER, size=13)
@@ -266,7 +355,7 @@ class StationListWidget(QWidget):
         self.image_label.setStyleSheet("border: none; background: transparent;")
         img_layout.addWidget(self.image_label, 1)
 
-        # Полоса увеличения фото с векторной иконкой лупы
+        # Полоса увеличения фото и перелистывания нескольких фотографий
         self._zoom_bar = QFrame()
         self._zoom_bar.setStyleSheet(
             f"QFrame {{ background-color: {COLOR_CHROME}; "
@@ -274,7 +363,29 @@ class StationListWidget(QWidget):
         )
         zoom_lay = QHBoxLayout(self._zoom_bar)
         zoom_lay.setContentsMargins(10, 4, 10, 4)
-        zoom_lay.setSpacing(6)
+        zoom_lay.setSpacing(8)
+
+        self.prev_photo_btn = QPushButton("◀")
+        self.prev_photo_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.prev_photo_btn.setFixedSize(30, 24)
+        self.prev_photo_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+        self.prev_photo_btn.clicked.connect(lambda: self.step_station_image(-1))
+        zoom_lay.addWidget(self.prev_photo_btn)
+
+        self.photo_counter_lbl = QLabel("1 / 1")
+        self.photo_counter_lbl.setStyleSheet(
+            f"font-family: {FONT_MONO}; color: {COLOR_PRIMARY_DARK}; font-size: 12px; font-weight: 700; "
+            "border: none; background: transparent;"
+        )
+        zoom_lay.addWidget(self.photo_counter_lbl)
+
+        self.next_photo_btn = QPushButton("▶")
+        self.next_photo_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self.next_photo_btn.setFixedSize(30, 24)
+        self.next_photo_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+        self.next_photo_btn.clicked.connect(lambda: self.step_station_image(1))
+        zoom_lay.addWidget(self.next_photo_btn)
+
         zoom_lay.addStretch()
 
         zoom_ico = QLabel()
@@ -292,7 +403,7 @@ class StationListWidget(QWidget):
         zoom_lay.addStretch()
 
         img_layout.addWidget(self._zoom_bar)
-        self.img_card.mousePressEvent = self.open_full_image
+        self.image_label.mousePressEvent = self.open_full_image
         right_layout.addWidget(self.img_card, 3)
 
         # Карточка назначения и ТТХ
@@ -387,25 +498,32 @@ class StationListWidget(QWidget):
             )
 
         self.current_pixmap = None
+        self.current_pixmaps = []
+        self.current_img_idx = 0
 
-        if station.get("image"):
-            pix = get_cached_pixmap(station["image"])
+        img_paths = get_station_images(station)
+        for p in img_paths:
+            pix = get_cached_pixmap(p)
             if pix and not pix.isNull():
-                self.current_pixmap = pix
-                self.update_image()
-                self._zoom_bar.show()
-                self.zoom_hint.show()
-            else:
-                self._last_img_key = None
-                self.image_label.clear()
-                self.image_label.setText(f"(изображение не найдено: {station['image']})")
-                self.image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
-                self._zoom_bar.hide()
-                self.zoom_hint.hide()
+                self.current_pixmaps.append(pix)
+
+        if self.current_pixmaps:
+            self.current_pixmap = self.current_pixmaps[0]
+            self._last_img_key = None
+            self.update_image()
+            self._zoom_bar.show()
+            self.zoom_hint.show()
+            multi = len(self.current_pixmaps) > 1
+            self.prev_photo_btn.setVisible(multi)
+            self.next_photo_btn.setVisible(multi)
+            self.photo_counter_lbl.setVisible(multi)
+            if multi:
+                self.photo_counter_lbl.setText(f"1 / {len(self.current_pixmaps)}")
         else:
             self._last_img_key = None
             self.image_label.clear()
-            self.image_label.setText("(изображение отсутствует)")
+            msg = f"(изображение не найдено: {img_paths[0]})" if img_paths else "(изображение отсутствует)"
+            self.image_label.setText(msg)
             self.image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 13px; border: none;")
             self._zoom_bar.hide()
             self.zoom_hint.hide()
@@ -439,9 +557,23 @@ class StationListWidget(QWidget):
             self.current_pixmap.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         )
 
+    def step_station_image(self, delta):
+        if len(self.current_pixmaps) <= 1:
+            return
+        self.current_img_idx = (self.current_img_idx + delta) % len(self.current_pixmaps)
+        self.current_pixmap = self.current_pixmaps[self.current_img_idx]
+        self._last_img_key = None
+        self.photo_counter_lbl.setText(f"{self.current_img_idx + 1} / {len(self.current_pixmaps)}")
+        self.update_image()
+
     def open_full_image(self, event):
-        if self.current_pixmap and self.current_station:
-            dialog = ImageViewerDialog(self.current_pixmap, self.current_station["name"], self)
+        if self.current_pixmaps and self.current_station:
+            dialog = ImageViewerDialog(
+                self.current_pixmaps,
+                self.current_station["name"],
+                self,
+                start_index=self.current_img_idx,
+            )
             dialog.exec_()
 
     def resizeEvent(self, event):

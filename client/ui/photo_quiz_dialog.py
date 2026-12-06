@@ -12,6 +12,7 @@ from PyQt5.QtGui import QCursor
 
 from logic.data_loader import get_cached_pixmap
 from ui.result_dialog import ResultDialog
+from ui.learning_window import ImageViewerDialog
 
 from styles import (
     COLOR_PRIMARY, COLOR_PRIMARY_DARK,
@@ -312,7 +313,7 @@ class PhotoQuizDialog(QDialog):
         content_row = QHBoxLayout()
         content_row.setSpacing(18)
 
-        # Фото на контрастном белом фоне
+        # Фото на контрастном белом фоне с перелистыванием
         img_frame = QFrame()
         img_frame.setStyleSheet(
             f"QFrame {{ background-color: {COLOR_WHITE}; "
@@ -320,6 +321,7 @@ class PhotoQuizDialog(QDialog):
         )
         f_layout = QVBoxLayout(img_frame)
         f_layout.setContentsMargins(8, 8, 8, 8)
+        f_layout.setSpacing(6)
 
         image_label = QLabel()
         image_label.setAlignment(Qt.AlignCenter)
@@ -327,14 +329,111 @@ class PhotoQuizDialog(QDialog):
         image_label.setMinimumWidth(360)
         image_label.setStyleSheet("border: none; background: transparent;")
 
-        pix = get_cached_pixmap(photo.get("image", ""))
-        if pix and not pix.isNull():
-            image_label.setPixmap(pix.scaled(420, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        raw_imgs = photo.get("images")
+        if isinstance(raw_imgs, list) and raw_imgs:
+            img_paths = [p for p in raw_imgs if p]
+        else:
+            img_paths = [photo["image"]] if photo.get("image") else []
+
+        pixmaps = []
+        for p in img_paths:
+            px = get_cached_pixmap(p)
+            if px and not px.isNull():
+                pixmaps.append(px)
+
+        state = {"idx": 0}
+
+        if pixmaps:
+            image_label.setPixmap(pixmaps[0].scaled(420, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            image_label.setCursor(QCursor(Qt.PointingHandCursor))
+            image_label.setToolTip("Нажмите на фото для просмотра во весь экран")
         else:
             image_label.setText("(фотография отсутствует)")
             image_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; border: none;")
 
         f_layout.addWidget(image_label)
+
+        if pixmaps:
+            cnt_lbl = QLabel(f"1 / {len(pixmaps)}") if len(pixmaps) > 1 else None
+            if cnt_lbl:
+                cnt_lbl.setStyleSheet(
+                    f"font-family: {FONT_MONO}; font-size: 12px; font-weight: 700; "
+                    f"color: {COLOR_PRIMARY_DARK}; border: none; background: transparent;"
+                )
+
+            def _step(delta, lbl=image_label, c_lbl=cnt_lbl, pxs=pixmaps, st=state):
+                if len(pxs) <= 1:
+                    return
+                st["idx"] = (st["idx"] + delta) % len(pxs)
+                lbl.setPixmap(pxs[st["idx"]].scaled(420, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                if c_lbl:
+                    c_lbl.setText(f"{st['idx'] + 1} / {len(pxs)}")
+
+            def _open_full(event=None, pxs=pixmaps, q_idx=idx, st=state, lbl=image_label, c_lbl=cnt_lbl):
+                dlg = ImageViewerDialog(
+                    pxs,
+                    f"Вопрос №{q_idx + 1}",
+                    self,
+                    start_index=st["idx"]
+                )
+                dlg.exec_()
+                if dlg.current_idx != st["idx"]:
+                    st["idx"] = dlg.current_idx
+                    lbl.setPixmap(pxs[st["idx"]].scaled(420, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    if c_lbl:
+                        c_lbl.setText(f"{st['idx'] + 1} / {len(pxs)}")
+
+            image_label.mousePressEvent = _open_full
+
+            action_row = QHBoxLayout()
+            action_row.setContentsMargins(4, 2, 4, 2)
+            action_row.setSpacing(8)
+
+            if len(pixmaps) > 1:
+                prev_btn = QPushButton("◀")
+                prev_btn.setToolTip("Предыдущее фото")
+                prev_btn.setCursor(QCursor(Qt.PointingHandCursor))
+                prev_btn.setFixedSize(32, 28)
+                prev_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+                prev_btn.clicked.connect(lambda: _step(-1))
+                action_row.addWidget(prev_btn)
+
+                action_row.addWidget(cnt_lbl)
+
+                next_btn = QPushButton("▶")
+                next_btn.setToolTip("Следующее фото")
+                next_btn.setCursor(QCursor(Qt.PointingHandCursor))
+                next_btn.setFixedSize(32, 28)
+                next_btn.setStyleSheet(BTN_SECONDARY_STYLE)
+                next_btn.clicked.connect(lambda: _step(1))
+                action_row.addWidget(next_btn)
+
+            action_row.addStretch()
+
+            zoom_btn = QPushButton("⛶  Во весь экран")
+            zoom_btn.setToolTip("Раскрыть фото на весь экран для детального изучения")
+            zoom_btn.setCursor(QCursor(Qt.PointingHandCursor))
+            zoom_btn.setMinimumHeight(28)
+            zoom_btn.setStyleSheet(f"""
+                QPushButton {{
+                    font-family: {FONT_DISPLAY};
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: {COLOR_PRIMARY_DARK};
+                    background-color: {COLOR_CARD_BG};
+                    border: 1px solid {COLOR_PRIMARY_DARK};
+                    border-radius: 3px;
+                    padding: 4px 10px;
+                }}
+                QPushButton:hover {{
+                    background-color: {COLOR_PRIMARY_PALE};
+                }}
+            """)
+            zoom_btn.clicked.connect(_open_full)
+            action_row.addWidget(zoom_btn)
+
+            f_layout.addLayout(action_row)
+
         content_row.addWidget(img_frame, 1)
 
         # Варианты ответа
