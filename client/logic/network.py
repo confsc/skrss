@@ -19,6 +19,8 @@ API_FINISH = "/api/finish"
 API_HEARTBEAT = "/api/heartbeat"
 API_REGISTER = "/api/register"
 API_DISCONNECT = "/api/disconnect"
+API_SYNC_BUNDLE = "/api/sync/bundle"
+API_ADMIN_SYNC = "/api/admin/sync_config"
 
 SERVER_PORT = 5000
 
@@ -166,23 +168,57 @@ class ApiClient:
             print(f"[API] start_quiz: {e}")
             return 0, {"status": "error", "message": str(e)}
 
-    def finish_quiz(self, student_id, correct_count, score, percent, duration):
+    def finish_quiz(self, student_id, correct_count, score, percent, duration, grade=None):
         try:
+            payload = {
+                "student_id": student_id,
+                "correct_count": correct_count,
+                "score": score,
+                "percent": percent,
+                "duration": duration,
+            }
+            if grade is not None:
+                payload["grade"] = int(grade)
             r = self.session.post(
                 self.base_url + API_FINISH,
-                json={
-                    "student_id": student_id,
-                    "correct_count": correct_count,
-                    "score": score,
-                    "percent": percent,
-                    "duration": duration,
-                },
+                json=payload,
                 timeout=self.timeout,
             )
             return r.status_code == 200
         except Exception as e:
             print(f"[API] finish_quiz: {e}")
             return False
+
+    def get_sync_bundle(self, timeout=30):
+        """Скачивает полный пакет конфигурации (stations, settings, фото) с сервера."""
+        try:
+            r = self.session.get(
+                self.base_url + API_SYNC_BUNDLE,
+                timeout=timeout,
+            )
+            if r.status_code == 200:
+                return r.json()
+            return None
+        except Exception as e:
+            print(f"[API] get_sync_bundle: {e}")
+            return None
+
+    def push_admin_config(self, payload, timeout=30):
+        """Отправляет обновлённую конфигурацию, фото и настройки на сервер преподавателя."""
+        try:
+            r = self.session.post(
+                self.base_url + API_ADMIN_SYNC,
+                json=payload,
+                timeout=timeout,
+            )
+            try:
+                data = r.json()
+            except Exception:
+                data = {"status": "error", "message": r.text}
+            return r.status_code, data
+        except Exception as e:
+            print(f"[API] push_admin_config: {e}")
+            return 0, {"status": "error", "message": str(e)}
 
     def heartbeat(self, student_id=None, fio=None, group_name=None):
         try:

@@ -1,4 +1,14 @@
+import os
 import random
+import sys
+
+try:
+    from admin_config import load_settings, percent_to_grade
+except ImportError:
+    _shared = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "shared"))
+    if os.path.isdir(_shared) and _shared not in sys.path:
+        sys.path.insert(0, _shared)
+    from admin_config import load_settings, percent_to_grade
 
 
 UNIT_OPTIONS = {
@@ -101,8 +111,9 @@ def check_answer(spec, user_answer, user_unit=None):
 
 
 def _calculate_count(total):
-    calculated = round(0.7 * total)
-    count = max(7, min(15, calculated))
+    settings = load_settings()
+    calculated = round(float(settings["quiz_percent"]) * total)
+    count = max(int(settings["quiz_min_questions"]), min(int(settings["quiz_max_questions"]), calculated))
     if count > total:
         count = total
     return count
