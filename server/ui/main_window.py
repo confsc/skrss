@@ -25,29 +25,28 @@ def _setup_paths():
         for candidate in (os.path.join(base, "shared"), base):
             if os.path.isdir(candidate) and candidate not in sys.path:
                 sys.path.insert(0, candidate)
-        data_path = os.path.join(base, "data")
     else:
         current = os.path.dirname(os.path.abspath(__file__))
         root = os.path.abspath(os.path.join(current, "..", ".."))
         shared = os.path.join(root, "shared")
         server_logic = os.path.join(root, "server", "logic")
-        data_path = os.path.join(root, "client", "data")
         for p in [shared, server_logic]:
             if p not in sys.path:
                 sys.path.insert(0, p)
 
-    return data_path
 
-
-DATA_PATH = _setup_paths()
+_setup_paths()
 
 from config import (  # noqa: E402
     STUDENT_TIMEOUT, CONNECTION_TIMEOUT,
     QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS, QUIZ_PERCENT,
     SCORE_PER_QUESTION,
 )
+from admin_config import resolve_data_dir, load_settings  # noqa: E402
 from database import Database  # noqa: E402
 from broadcast import Broadcaster  # noqa: E402
+
+DATA_PATH = resolve_data_dir("server")
 
 from styles import (  # noqa: E402
     COLOR_PRIMARY, COLOR_PRIMARY_DARK,
@@ -131,21 +130,29 @@ def _add_formula_strip(parent_layout, title_text: str, right_text: str) -> QLabe
 
 
 _stations_cache = None
+_stations_cache_key = None
 
 
 def _load_stations():
-    global _stations_cache
-    if _stations_cache is not None:
-        return _stations_cache
+    global _stations_cache, _stations_cache_key
     path = os.path.join(DATA_PATH, "stations.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = None
+    key = (path, mtime)
+    if _stations_cache is not None and _stations_cache_key == key:
+        return _stations_cache
     with open(path, "r", encoding="utf-8") as f:
         _stations_cache = json.load(f)
+    _stations_cache_key = key
     return _stations_cache
 
 
 def _calculate_question_count(total):
-    calc = round(QUIZ_PERCENT * total)
-    count = max(QUIZ_MIN_QUESTIONS, min(QUIZ_MAX_QUESTIONS, calc))
+    settings = load_settings(DATA_PATH)
+    calc = round(settings["quiz_percent"] * total)
+    count = max(settings["quiz_min_questions"], min(settings["quiz_max_questions"], calc))
     if count > total:
         count = total
     return count
@@ -803,7 +810,7 @@ class ServerWindow(QMainWindow):
                     total_specs += len(st["specs"])
             q_count = _calculate_question_count(total_specs // max(1, len(station_ids)))
         else:
-            q_count = QUIZ_MIN_QUESTIONS
+            q_count = load_settings(DATA_PATH)["quiz_min_questions"]
 
         self.db.create_quiz(
             topic,
@@ -923,12 +930,13 @@ class ServerWindow(QMainWindow):
         counter = {"finished": 0, "in_progress": 0, "interrupted": 0, "waiting": 0}
         total_finished_grades = []
 
+        time_per_q = load_settings(DATA_PATH)["score_per_question"]
         for i, s in enumerate(students):
             status = s.get("status", "waiting")
             counter[status] = counter.get(status, 0) + 1
 
             duration = s.get("duration", 0)
-            time_limit = s.get("question_count", 0) * SCORE_PER_QUESTION
+            time_limit = s.get("question_count", 0) * time_per_q
 
             if status in ("finished", "interrupted"):
                 remaining_text = "—"
