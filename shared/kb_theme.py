@@ -204,6 +204,53 @@ APP_SVGS: dict[str, str] = {
         'stroke-linecap="round" stroke-linejoin="round">'
         '<circle cx="12" cy="12" r="6"/></svg>'
     ),
+    "lock": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<rect x="5" y="11" width="14" height="10" rx="2"/>'
+        '<path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+    ),
+    "unlock": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<rect x="5" y="11" width="14" height="10" rx="2"/>'
+        '<path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>'
+    ),
+    "plus": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M12 5v14"/><path d="M5 12h14"/></svg>'
+    ),
+    "save": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M5 3h11l3 3v15H5V3Z"/><path d="M8 3v6h8V3"/>'
+        '<rect x="8" y="14" width="8" height="7"/></svg>'
+    ),
+    "upload": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M12 16V4"/><path d="M7 9l5-5 5 5"/>'
+        '<path d="M4 20h16"/></svg>'
+    ),
+    "download": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/>'
+        '<path d="M4 20h16"/></svg>'
+    ),
+    "sliders": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M4 7h16"/><circle cx="9" cy="7" r="2" fill="{c}"/>'
+        '<path d="M4 17h16"/><circle cx="15" cy="17" r="2" fill="{c}"/></svg>'
+    ),
+    "key": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.8" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.8 12.2L20 3"/>'
+        '<path d="M16 7l3 3"/></svg>'
+    ),
 }
 
 
@@ -252,6 +299,7 @@ def make_svg_badge(
 
 
 _CHEVRON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chevron_down.svg").replace("\\", "/")
+_CHEVRON_UP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chevron_up.svg").replace("\\", "/")
 
 # ==============================================================================
 # ГЛОБАЛЬНЫЙ СТИЛЬ ПРИЛОЖЕНИЯ (QSS)
@@ -313,7 +361,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
 }}
 
 /* Поля ввода */
-QLineEdit, QComboBox {{
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit {{
     background-color: {COLOR_CARD_BG};
     border: 1.5px solid {COLOR_BORDER};
     border-radius: 3px;
@@ -324,12 +372,41 @@ QLineEdit, QComboBox {{
     selection-background-color: {COLOR_PRIMARY_PALE};
     selection-color: {COLOR_TEXT_PRIMARY};
 }}
-QLineEdit:focus, QComboBox:focus {{
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {{
     background-color: {COLOR_WHITE};
     border: 1.5px solid {COLOR_BORDER_INK};
 }}
-QLineEdit:hover, QComboBox:hover {{
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
     border-color: {COLOR_TEXT_MUTED};
+}}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 24px;
+    border-left: 1px solid {COLOR_BORDER};
+    border-bottom: 1px solid {COLOR_BORDER};
+    background-color: {COLOR_CHROME};
+}}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 24px;
+    border-left: 1px solid {COLOR_BORDER};
+    background-color: {COLOR_CHROME};
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url({_CHEVRON_UP_PATH});
+    width: 10px;
+    height: 10px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url({_CHEVRON_PATH});
+    width: 10px;
+    height: 10px;
+}}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+    background-color: {COLOR_CARD_BG_ALT};
 }}
 QComboBox::drop-down {{
     subcontrol-origin: padding;
