@@ -11,6 +11,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QCursor
 
 from logic.data_loader import get_cached_pixmap
+from logic.scoring import percent_to_grade
 from ui.result_dialog import ResultDialog
 from ui.learning_window import ImageViewerDialog
 
@@ -33,13 +34,7 @@ MASTER_KEY = Qt.Key_F1
 
 
 def _percent_to_grade(percent):
-    if percent >= 90:
-        return 5
-    if percent >= 70:
-        return 4
-    if percent >= 50:
-        return 3
-    return 2
+    return percent_to_grade(percent)
 
 
 class PhotoQuizDialog(QDialog):
@@ -57,12 +52,11 @@ class PhotoQuizDialog(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-
+        self.photo_specs = photo_specs or []
         self.api_client = api_client
         self.student_id = student_id
         self.fio = fio
         self.group_name = group_name
-        self.photo_specs = photo_specs or []
         self.station_name = station_name
 
         self.remaining = time_limit or 0
@@ -624,7 +618,7 @@ class PhotoQuizDialog(QDialog):
         if self.api_client and self.student_id:
             duration = self.time_limit - max(0, self.remaining)
             self.api_client.finish_quiz(
-                self.student_id, correct_count, float(correct_count), percent, duration
+                self.student_id, correct_count, float(correct_count), percent, duration, grade=grade
             )
 
         dialog = ResultDialog(
