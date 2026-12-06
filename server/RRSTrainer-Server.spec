@@ -11,6 +11,7 @@ logic_dir = os.path.join(server_dir, 'logic')
 ui_dir = os.path.join(server_dir, 'ui')
 shared_dir = os.path.join(project_root, 'shared')
 client_data_dir = os.path.join(project_root, 'client', 'data')
+client_images_dir = os.path.join(project_root, 'client', 'images')
 icon_path = os.path.join(server_dir, 'icon.ico')
 
 pathex = [
@@ -23,10 +24,12 @@ pathex = [
 datas = [
     (shared_dir, 'shared'),
     (client_data_dir, 'data'),
+    (client_images_dir, 'images'),
 ]
 
 hiddenimports = [
     'config',
+    'admin_config',
     'kb_theme',
     'styles',
     'PyQt5.QtSvg',
